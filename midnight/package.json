@@ -19,7 +19,7 @@
     "@midnightntwrk/ledger-v9": "1.0.1",
     "@midnightntwrk/wallet-sdk": "2.0.0",
     "rxjs": "^7.8.2",
-    "ws": "^8.22.1"
+    "ws": "^8.23.2"
   },
   "overrides": {
     "@midnightntwrk/ledger-v9": "1.0.1",
