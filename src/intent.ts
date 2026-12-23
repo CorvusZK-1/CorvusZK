@@ -23,7 +23,7 @@ export type IntentV2 = {
   /** XRPL (Ripple-epoch) seconds. */
   finishAfter: number | null;
   cancelAfter: number;
-  midnightNetwork: 'local' | 'preprod' | 'mainnet';
+  midnightNetwork: 'local' | 'preprod' | 'preview' | 'mainnet';
   /** sha256 over the deployed circuit verifier keys (sdk-bridge circuitArtifactId). */
   circuitArtifactId: string;
   policyId: string;
@@ -102,7 +102,7 @@ export function normalizeIntentV2(input: unknown): IntentV2 {
     condition: i.condition.toUpperCase(),
     finishAfter: i.finishAfter === null ? null : uint(i.finishAfter, 'finishAfter', U32),
     cancelAfter: uint(i.cancelAfter, 'cancelAfter', U32),
-    midnightNetwork: oneOf(i.midnightNetwork, 'midnightNetwork', ['local', 'preprod', 'mainnet'] as const),
+    midnightNetwork: oneOf(i.midnightNetwork, 'midnightNetwork', ['local', 'preprod', 'preview', 'mainnet'] as const),
     circuitArtifactId: i.circuitArtifactId,
     policyId: ident(i.policyId, 'policyId', 64),
     policyVersion: uint(i.policyVersion, 'policyVersion', U32),

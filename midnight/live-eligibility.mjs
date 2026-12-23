@@ -35,8 +35,8 @@ export function midnightLinks(tx) {
     blockHeight: tx?.blockHeight ?? null,
     fees: tx?.fees ?? { paidFees: null, estimatedFees: null },
     contractAddress: address || null,
-    txExplorer: hash ? `https://preprod.midnightexplorer.com/transactions/${hash}` : null,
-    contractExplorer: address ? `https://preprod.midnightexplorer.com/contracts/${address}` : null,
+    txExplorer: hash ? `https://${process.env.MIDNIGHT_NETWORK === 'preview' ? 'preview' : 'preprod'}.midnightexplorer.com/transactions/${hash}` : null,
+    contractExplorer: address ? `https://${process.env.MIDNIGHT_NETWORK === 'preview' ? 'preview' : 'preprod'}.midnightexplorer.com/contracts/${address}` : null,
   };
 }
 
@@ -88,11 +88,13 @@ async function createEscrow(client, payer, destination, terms) {
 }
 
 export async function main() {
+  const net = (process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase();
+  if (net !== 'preprod' && net !== 'preview') throw new Error('MIDNIGHT_NETWORK must be preprod or preview');
   const token = process.env.BLOCKFROST_MIDNIGHT_PREPROD;
-  if (!token) {
-    throw new Error('Set BLOCKFROST_MIDNIGHT_PREPROD to a Blockfrost Midnight Preprod project id.');
+  if (net === 'preprod' && !token && !process.env.MIDNIGHT_INDEXER_HTTP_URL) {
+    throw new Error('Set BLOCKFROST_MIDNIGHT_PREPROD to a Blockfrost Midnight Preprod project id, or MIDNIGHT_INDEXER_HTTP_URL for your own endpoints, or MIDNIGHT_NETWORK=preview.');
   }
-  const walletFile = path.join(here, '.wallets.preprod.json');
+  const walletFile = path.join(process.env.MN_WALLET_DIR ?? here, `.wallets.${net}.json`);
   if (!fs.existsSync(walletFile)) {
     throw new Error(
       'Missing midnight/.wallets.preprod.json. That gitignored file is the deployer wallet used by midnight/deploy.mjs. It needs Preprod NIGHT registered for DUST.'
@@ -119,7 +121,8 @@ export async function main() {
   await client.connect();
   const backend = new dist.MidnightBackend({
     blockfrostProjectId: token,
-    mode: 'preprod',
+    mode: net,
+    network: net,
     proofServer,
     syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 90_000),
   });

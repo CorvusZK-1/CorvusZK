@@ -1,4 +1,5 @@
 import * as xrpl from 'xrpl';
+import { type MidnightEndpointOverrides, type MidnightNetworkName } from './midnight-config.js';
 export type Claim = {
     kind: 'condition';
     commitment: string;
@@ -177,7 +178,11 @@ export type MidnightBackendOpts = {
     proofServer?: string;
     walletSeedFile?: string;
     /** `local-circuits` (default): run compiled Compact circuits locally. `preprod`: same prove path + attach/deployments verify. */
-    mode?: 'local-circuits' | 'preprod';
+    mode?: 'local-circuits' | 'preprod' | 'preview';
+    /** Target network for on-chain modes. Defaults to MIDNIGHT_NETWORK env, else `preprod` (or `preview` when mode is `preview`). */
+    network?: MidnightNetworkName;
+    /** Explicit endpoint URLs (win over MIDNIGHT_* env). When an indexer URL is set, no Blockfrost token is required. */
+    endpoints?: MidnightEndpointOverrides;
     deploymentsPath?: string;
     managedRoot?: string;
     /** Wallet name key inside midnight/.wallets.preprod.json (default deployer). Path only — never logged. */
@@ -207,6 +212,13 @@ export declare class MidnightBackend implements ProofBackend {
     readonly publicKey: string;
     private bridgePromise;
     constructor(opts?: MidnightBackendOpts);
+    /** Network this backend targets: opts.network, else mode `preview`, else MIDNIGHT_NETWORK, else preprod. */
+    get network(): MidnightNetworkName;
+    private isOnChainMode;
+    /** Resolved endpoint config (explicit opts, then env, then defaults). Throws if nothing usable is configured. */
+    private resolveCfg;
+    /** True when the backend has enough config to reach a network (token, endpoint URLs, or Preview defaults). */
+    private isConfigured;
     private requireConfig;
     private getBridge;
     private templateFor;

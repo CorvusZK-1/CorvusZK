@@ -2,12 +2,14 @@
 // Reads the condition contract's public ledger from the Preprod indexer; releases only if released==true and the attest tx is recorded.
 import fs from 'node:fs'; import { WebSocket } from 'ws'; globalThis.WebSocket = WebSocket;
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { preprodConfig } from '../dist/midnight-config.js';
+import { midnightConfig } from '../dist/midnight-config.js';
 const xrpl = await import(new URL('../node_modules/xrpl/dist/npm/index.js', import.meta.url).href).then(m => m.default ?? m);
 const k = await import('../dist/index.js');
-const cfg = preprodConfig();
+const cfg = midnightConfig();
 const { decodeContractState } = await import('./sdk-bridge.mjs');
-const dep = JSON.parse(fs.readFileSync(new URL('./deployments.preprod.json', import.meta.url)));
+// Preview reads/writes deployments.preview.json (MIDNIGHT_NETWORK=preview); otherwise deployments.preprod.json.
+const DEP_FILE = `./deployments.${cfg.networkId === 'preview' ? 'preview' : 'preprod'}.json`;
+const dep = JSON.parse(fs.readFileSync(new URL(DEP_FILE, import.meta.url)));
 const cond = dep.deployments?.condition; if (!cond?.contractAddress || !cond.call?.txHash) throw new Error('condition contract not deployed/attested yet');
 const c = new xrpl.Client(k.XRPL_TESTNET_WSS); await c.connect();
 const fw = () => c.fundWallet(null, { faucetHost: 'faucet.altnet.rippletest.net' });
@@ -25,5 +27,5 @@ if (released === true) {
   const tx = await c.autofill({ TransactionType: 'EscrowFinish', Account: seller.address, Owner: esc.owner, OfferSequence: esc.offerSequence, Condition: cc.condition, Fulfillment: cc.fulfillment });
   const r = await c.submitAndWait(tx, { wallet: seller }); result.xrplFinish = r.result.hash; result.xrplFinishResult = r.result.meta.TransactionResult;
 } else result.xrplFinish = 'NOT RELEASED (Midnight state not proven)';
-dep.e2e = { ...result, at: new Date().toISOString() }; fs.writeFileSync(new URL('./deployments.preprod.json', import.meta.url), JSON.stringify(dep, null, 1));
+dep.e2e = { ...result, at: new Date().toISOString() }; fs.writeFileSync(new URL(DEP_FILE, import.meta.url), JSON.stringify(dep, null, 1));
 console.log(JSON.stringify(result, null, 1)); await c.disconnect(); process.exit(0);

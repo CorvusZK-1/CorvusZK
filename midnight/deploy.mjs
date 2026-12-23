@@ -8,7 +8,8 @@ import { deployContract, findDeployedContract } from '@midnight-ntwrk/midnight-j
 import { CompiledContract } from '@midnight-ntwrk/compact-js';
 import { openWallet9, providersFor, assertProofServer, receipt, redactErr } from './wallet9.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
-const OUT = path.join(here, 'deployments.preprod.json'), SEC = path.join(here, '.contract-secrets.preprod.json');
+const NET = (process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase() === 'preview' ? 'preview' : 'preprod';
+const OUT = path.join(here, `deployments.${NET}.json`), SEC = path.join(here, `.contract-secrets.${NET}.json`);
 const out = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT)) : {}; const save = () => fs.writeFileSync(OUT, JSON.stringify(out, null, 1));
 const sec = fs.existsSync(SEC) ? JSON.parse(fs.readFileSync(SEC)) : {}; const saveSec = () => fs.writeFileSync(SEC, JSON.stringify(sec), { mode: 0o600 });
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -23,7 +24,7 @@ let w;
 const errChain = (e) => { const parts = []; for (let x = e, i = 0; x && i < 8; x = x.cause, i++) parts.push(`${x?._tag ?? x?.name ?? ''}: ${x?.message ?? String(x)}`); return redactErr(parts.join(' <- ')); };
 delete out.fatal;
 try {
-  out.ledger = { network: 'preprod', ledger: 9, walletSdk: '2.0.0', midnightJs: '5.0.0', compact: '0.36.0', compactRuntime: '0.21.0', proofServer: await assertProofServer() };
+  out.ledger = { network: NET, ledger: 9, walletSdk: '2.0.0', midnightJs: '5.0.0', compact: '0.36.0', compactRuntime: '0.21.0', proofServer: await assertProofServer() };
   w = await openWallet9({ syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 3_600_000), log });
   out.deployerStatus = { ...w.status, at: new Date().toISOString() }; delete out.deployerStatus.dustRegistrationTxId;
   if (w.status.dustRegistrationTxId) out.dustRegistration = { txId: w.status.dustRegistrationTxId, at: new Date().toISOString(), note: 'free test NIGHT re-registered for DUST after the ledger 9 upgrade' };

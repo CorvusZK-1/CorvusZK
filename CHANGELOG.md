@@ -4,6 +4,14 @@ All dates are Pacific time. Unaudited. Not for real value. The full eligibility 
 
 ## Unreleased
 
+## 1.2.0 — 22 Dec 2026
+
+- Midnight Preview switch. Midnight endpoints are configurable from env (`MIDNIGHT_NETWORK`, `MIDNIGHT_INDEXER_HTTP_URL`, `MIDNIGHT_INDEXER_WS_URL`, `MIDNIGHT_NODE_URL`, `MIDNIGHT_NODE_WS_URL`, `MIDNIGHT_PROOF_SERVER`). `blockfrostProjectId` is optional. First-class `preview` network (Midnight-hosted endpoints, no token). Preprod via Blockfrost is unchanged when none of this is set. Blockfrost closes Midnight Preprod on 30 Dec 2026.
+- IntentV2 accepts `midnightNetwork: 'preview'`; `verifyStrict` checks the expected network against the backend's network (still `preprod` by default).
+- Added the Midnight Preview deployments from 2 Dec 2026 (`midnight/deployments.preview.json`) and the Preview receipt (`receipts/preview-2026-12-02.md`). The earlier Preprod receipts and deployments are kept as history. The Preview `eligibility_v3` run in that receipt used the draft contract from the unmerged issuer-v3 work (PR #15), which is not part of this release.
+- New guide: `docs/networks-and-endpoints.md`. Proof server docs updated for 9.0.2 and running without Docker.
+- Unaudited. Not for real value.
+
 ## 1.1.1 — 27 Nov 2026
 
 - Lean npm package: the Midnight proving keys (`midnight/managed/*/keys/*.prover`, about 200 MB) and `midnight/package.json` are no longer published (the tiny `.verifier` keys stay). The package drops from 51.9 MB packed / 206.9 MB unpacked to 1.7 MB packed / 2.7 MB unpacked, and installs 17 dependency packages. The offline backend, offline example and offline tests need none of them. To run real Midnight circuits or proving, clone the GitHub repository and run `npm ci && (cd midnight && npm ci)` (see `docs/getting-started.md`).

@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as xrpl from 'xrpl';
 import { preimageSha256 } from './crypto-condition.js';
-import { preprodConfig } from './midnight-config.js';
+import { midnightConfig } from './midnight-config.js';
 export const EVIDENCE_KINDS = [
     'simulation-attestation',
     'local-circuit-evaluation',
@@ -144,10 +144,59 @@ export class MidnightBackend {
             proofServer: base.proofServer ?? process.env.MIDNIGHT_PROOF_SERVER ?? 'http://localhost:6300',
             blockfrostProjectId: base.blockfrostProjectId,
         };
+        // The stock bridge (midnight/wallet9.mjs) reads network + endpoints from env. Mirror explicit opts into env
+        // (never overwriting a value the caller already set; a conflicting network is an error).
+        const wantNet = this.opts.network ?? (this.opts.mode === 'preview' ? 'preview' : undefined);
+        const envNet = process.env.MIDNIGHT_NETWORK?.toLowerCase();
+        if (wantNet) {
+            if (envNet && envNet !== wantNet)
+                throw new Error(`MidnightBackend: network "${wantNet}" conflicts with MIDNIGHT_NETWORK=${envNet}`);
+            process.env.MIDNIGHT_NETWORK = wantNet;
+        }
+        const ep = this.opts.endpoints ?? {};
+        const mirror = [
+            ['MIDNIGHT_INDEXER_HTTP_URL', ep.indexerHttpUrl], ['MIDNIGHT_INDEXER_WS_URL', ep.indexerWsUrl],
+            ['MIDNIGHT_NODE_URL', ep.nodeRpcUrl], ['MIDNIGHT_NODE_WS_URL', ep.nodeWsUrl],
+            ['MIDNIGHT_PROOF_SERVER', base.proofServer],
+        ];
+        for (const [k, v] of mirror)
+            if (v && !process.env[k])
+                process.env[k] = v;
+    }
+    /** Network this backend targets: opts.network, else mode `preview`, else MIDNIGHT_NETWORK, else preprod. */
+    get network() {
+        if (this.opts.network)
+            return this.opts.network;
+        if (this.opts.mode === 'preview')
+            return 'preview';
+        return process.env.MIDNIGHT_NETWORK?.toLowerCase() === 'preview' ? 'preview' : 'preprod';
+    }
+    isOnChainMode(m) {
+        return m === 'preprod' || m === 'preview';
+    }
+    /** Resolved endpoint config (explicit opts, then env, then defaults). Throws if nothing usable is configured. */
+    resolveCfg() {
+        // Only an explicit opts token counts (an explicit `{}` must not silently pick up the env token).
+        const env = { ...process.env, BLOCKFROST_MIDNIGHT_PREPROD: undefined };
+        return midnightConfig(env, {
+            network: this.network,
+            blockfrostProjectId: this.opts.blockfrostProjectId,
+            overrides: { ...this.opts.endpoints, proofServerUrl: this.opts.proofServer },
+        });
+    }
+    /** True when the backend has enough config to reach a network (token, endpoint URLs, or Preview defaults). */
+    isConfigured() {
+        try {
+            this.resolveCfg();
+            return true;
+        }
+        catch {
+            return false;
+        }
     }
     requireConfig() {
-        if (!this.opts.blockfrostProjectId) {
-            throw new Error('MidnightBackend not available: missing blockfrostProjectId (free Blockfrost Midnight Preprod project, starts with "nightpreprod"). Proof server expected at ' +
+        if (!this.isConfigured()) {
+            throw new Error('MidnightBackend not available: set blockfrostProjectId (Blockfrost Midnight Preprod project, starts with "nightpreprod"), or endpoints / MIDNIGHT_INDEXER_HTTP_URL for your own indexer, or use network "preview". Proof server expected at ' +
                 (this.opts.proofServer ?? 'http://localhost:6300') +
                 '.');
         }
@@ -240,7 +289,7 @@ export class MidnightBackend {
             managedRoot: this.opts.managedRoot ?? bridge.defaultManagedRoot,
         });
         let contractAddress;
-        if (this.opts.mode === 'preprod' && bridge.loadDeployments) {
+        if (this.isOnChainMode(this.opts.mode) && bridge.loadDeployments) {
             const dep = bridge.loadDeployments(this.opts.deploymentsPath ?? bridge.defaultDeploymentsPath);
             contractAddress = dep?.deployments?.[template]?.contractAddress;
         }
@@ -332,7 +381,7 @@ export class MidnightBackend {
         // Preprod: the chain check is required and fails closed (CZ-002). A missing address,
         // missing verifier, missing state or any indexer error means "not verified".
         // For typed outcomes (unavailable vs rejected) use verifyStrict().
-        if (this.opts.mode === 'preprod' || att.mode === 'preprod') {
+        if (this.isOnChainMode(this.opts.mode) || this.isOnChainMode(att.mode)) {
             if (!att.contractAddress)
                 return false;
             try {
@@ -340,10 +389,7 @@ export class MidnightBackend {
                 if (!bridge.verifyOnChainLedger)
                     return false;
                 {
-                    const cfg = preprodConfig({
-                        BLOCKFROST_MIDNIGHT_PREPROD: this.opts.blockfrostProjectId,
-                        MIDNIGHT_PROOF_SERVER: this.opts.proofServer,
-                    });
+                    const cfg = this.resolveCfg();
                     const onchain = await bridge.verifyOnChainLedger({
                         template: att.template,
                         contractAddress: att.contractAddress,
@@ -371,12 +417,12 @@ export class MidnightBackend {
      */
     async verifyStrict(proof, expected) {
         const out = (status, reason) => ({ status, reason });
-        if (!this.opts.blockfrostProjectId)
+        if (!this.isConfigured())
             return out('unavailable', 'not-configured');
         if (!expected || !expected.contractAddress || !expected.template || !SUCCESS_FLAGS[expected.template]) {
             return out('rejected', 'policy-incomplete');
         }
-        if (expected.network !== 'preprod')
+        if (expected.network !== this.network)
             return out('rejected', 'network-mismatch');
         if (proof) {
             if (!wellFormedProof(proof))
@@ -405,10 +451,7 @@ export class MidnightBackend {
             return out('unavailable', 'no-chain-reader');
         let chain;
         try {
-            const cfg = preprodConfig({
-                BLOCKFROST_MIDNIGHT_PREPROD: this.opts.blockfrostProjectId,
-                MIDNIGHT_PROOF_SERVER: this.opts.proofServer,
-            });
+            const cfg = this.resolveCfg();
             chain = await withTimeout(bridge.readContractEvidence({
                 template: expected.template,
                 contractAddress: expected.contractAddress,
@@ -488,7 +531,7 @@ export class MidnightBackend {
             const enriched = this.signAttestation({
                 ...body,
                 evidence: 'chain-transaction-reported',
-                mode: 'preprod',
+                mode: this.network,
                 contractAddress: submitted.contractAddress,
                 onChainTxHash: submitted.txHash,
                 onChainTxId: submitted.txId,
@@ -546,10 +589,7 @@ export class MidnightBackend {
         if (!bridge.readEligibilityState) {
             throw new Error('readEligibilityState: bridge.readEligibilityState is missing. Use midnight/sdk-bridge.mjs.');
         }
-        const cfg = preprodConfig({
-            BLOCKFROST_MIDNIGHT_PREPROD: this.opts.blockfrostProjectId,
-            MIDNIGHT_PROOF_SERVER: this.opts.proofServer,
-        });
+        const cfg = this.resolveCfg();
         return bridge.readEligibilityState({
             contractAddress: o.contractAddress,
             waitMs: o.waitMs,

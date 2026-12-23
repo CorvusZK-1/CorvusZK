@@ -7,7 +7,7 @@
  *   node submit-onchain.mjs --template condition --dry-run
  *
  * Env (names only — never print values):
- *   BLOCKFROST_MIDNIGHT_PREPROD   required
+ *   BLOCKFROST_MIDNIGHT_PREPROD   required on preprod unless MIDNIGHT_INDEXER_HTTP_URL is set; not needed for MIDNIGHT_NETWORK=preview
  *   MIDNIGHT_PROOF_SERVER         default http://localhost:6300
  *   MN_SYNC_TIMEOUT_MS            default 90000 (fail fast; a saved ledger 9 wallet snapshot resumes quickly)
  *
@@ -35,8 +35,8 @@ if (!['condition', 'age_over', 'balance_above'].includes(template)) {
   console.error('Unknown --template. Use condition | age_over | balance_above');
   process.exit(2);
 }
-if (!process.env.BLOCKFROST_MIDNIGHT_PREPROD) {
-  console.error('Set BLOCKFROST_MIDNIGHT_PREPROD (Blockfrost Midnight Preprod project id). Value is never logged.');
+if ((process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase() === 'preprod' && !process.env.BLOCKFROST_MIDNIGHT_PREPROD && !process.env.MIDNIGHT_INDEXER_HTTP_URL) {
+  console.error('Set BLOCKFROST_MIDNIGHT_PREPROD (Blockfrost Midnight Preprod project id), or MIDNIGHT_INDEXER_HTTP_URL, or MIDNIGHT_NETWORK=preview. Values are never logged.');
   process.exit(2);
 }
 
@@ -54,7 +54,7 @@ function loadWitness(t) {
     const raw = fs.readFileSync(0, 'utf8').trim();
     if (raw) return JSON.parse(raw);
   }
-  const secPath = path.join(here, '.contract-secrets.preprod.json');
+  const secPath = path.join(here, `.contract-secrets.${(process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase() === 'preview' ? 'preview' : 'preprod'}.json`);
   if (!fs.existsSync(secPath)) {
     throw new Error(
       'No witness JSON on stdin and .contract-secrets.preprod.json missing. ' +

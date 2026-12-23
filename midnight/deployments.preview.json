@@ -1,0 +1,110 @@
+{
+ "ledger": {
+  "network": "preview",
+  "ledger": 9,
+  "walletSdk": "2.0.0",
+  "midnightJs": "5.0.0",
+  "compact": "0.36.0",
+  "compactRuntime": "0.21.0",
+  "proofServer": "9.0.2"
+ },
+ "deployerStatus": {
+  "protocol": "Settled",
+  "nightBalance": "5000000000",
+  "nightUtxos": 1,
+  "registeredUtxos": 1,
+  "dustBalanceSpeck": "10069773961283766",
+  "at": "2026-12-03T03:34:52.651Z"
+ },
+ "dustRegistration": {
+  "txId": "001366fb7dc4064b25248bf3dc7bd6033fcb22ba359dd34a218a108533318dc209",
+  "at": "2026-12-03T03:29:26.217Z",
+  "note": "free test NIGHT re-registered for DUST after the ledger 9 upgrade"
+ },
+ "deployments": {
+  "condition": {
+   "circuit": "deploy",
+   "txId": "00cfc904ceaa1c39339ecbb4db310b4171fc4f28e1a34338c2a371e5ea3a145840",
+   "txHash": "e147e9bb32610503bcf87d6651c66dafebac8255f290194a3822320f84eca931",
+   "blockHeight": 374731,
+   "fees": {
+    "paidFees": "1834626057142858",
+    "estimatedFees": "1834626057142858"
+   },
+   "contractAddress": "e16d37946b528ae072f86e36ce29363f14bce082f011529fb3c7abc2d526d587",
+   "txExplorer": "https://preview.midnightexplorer.com/transactions/e147e9bb32610503bcf87d6651c66dafebac8255f290194a3822320f84eca931",
+   "contractExplorer": "https://preview.midnightexplorer.com/contracts/e16d37946b528ae072f86e36ce29363f14bce082f011529fb3c7abc2d526d587",
+   "at": "2026-12-03T03:29:44.283Z",
+   "call": {
+    "circuit": "attest",
+    "contractAddress": "e16d37946b528ae072f86e36ce29363f14bce082f011529fb3c7abc2d526d587",
+    "txId": "00c4ef7938c7697b29758b989f57aae4c91fa40a0407eef4e0e93baee671d9c18b",
+    "txHash": "5d182bdcf60327ef1fb45afc15fc534d38e8d5017003a6d6089e92ff4c0123fa",
+    "blockHeight": 374735,
+    "fees": {
+     "paidFees": "212492342857143",
+     "estimatedFees": "212492342857143"
+    },
+    "txExplorer": "https://preview.midnightexplorer.com/transactions/5d182bdcf60327ef1fb45afc15fc534d38e8d5017003a6d6089e92ff4c0123fa",
+    "contractExplorer": "https://preview.midnightexplorer.com/contracts/e16d37946b528ae072f86e36ce29363f14bce082f011529fb3c7abc2d526d587",
+    "at": "2026-12-03T03:30:08.196Z"
+   }
+  },
+  "age_over": {
+   "circuit": "deploy",
+   "txId": "0015bc5e38a3f1d5b940f85ebc8104bb1469aa4744cc852e6086afd6b4d5403e82",
+   "txHash": "f46f187e80943a6387899dbcc838f33e2411a83871a024e33475b428991b9042",
+   "blockHeight": 374738,
+   "fees": {
+    "paidFees": "1871340342857143",
+    "estimatedFees": "1871340342857143"
+   },
+   "contractAddress": "28559ace6819adc272dd0f7a9fb7b63d17184adb700c447aec5589a1796c216a",
+   "txExplorer": "https://preview.midnightexplorer.com/transactions/f46f187e80943a6387899dbcc838f33e2411a83871a024e33475b428991b9042",
+   "contractExplorer": "https://preview.midnightexplorer.com/contracts/28559ace6819adc272dd0f7a9fb7b63d17184adb700c447aec5589a1796c216a",
+   "at": "2026-12-03T03:30:26.988Z",
+   "call": {
+    "circuit": "prove",
+    "contractAddress": "28559ace6819adc272dd0f7a9fb7b63d17184adb700c447aec5589a1796c216a",
+    "txId": "000eee208450bcf896ce51fa9472f4648ea6256f644917b4363dd34f3d8364a547",
+    "txHash": "b5d4eb5e0f9182e4294df7a8a80c9df39ae1435e5afcc998b2b1d5d4f0c58f16",
+    "blockHeight": 374742,
+    "fees": {
+     "paidFees": "213147657142858",
+     "estimatedFees": "213147657142858"
+    },
+    "txExplorer": "https://preview.midnightexplorer.com/transactions/b5d4eb5e0f9182e4294df7a8a80c9df39ae1435e5afcc998b2b1d5d4f0c58f16",
+    "contractExplorer": "https://preview.midnightexplorer.com/contracts/28559ace6819adc272dd0f7a9fb7b63d17184adb700c447aec5589a1796c216a",
+    "at": "2026-12-03T03:30:50.871Z"
+   }
+  },
+  "balance_above": {
+   "circuit": "deploy",
+   "txId": "0094e6c51b7a9610b13e367bbdee45af9da492801975d2121270b138fe2f27614d",
+   "txHash": "423501aa95e2cd874e00f951464a8f313b9dea8e53bae7d9c60967f87c90deca",
+   "blockHeight": 374786,
+   "fees": {
+    "paidFees": "1835094628571429",
+    "estimatedFees": "1835094628571429"
+   },
+   "contractAddress": "d423459f3e431d515956ff95728b5b356ba309d30b187bdea36caf59ef12d403",
+   "txExplorer": "https://preview.midnightexplorer.com/transactions/423501aa95e2cd874e00f951464a8f313b9dea8e53bae7d9c60967f87c90deca",
+   "contractExplorer": "https://preview.midnightexplorer.com/contracts/d423459f3e431d515956ff95728b5b356ba309d30b187bdea36caf59ef12d403",
+   "at": "2026-12-03T03:35:14.401Z",
+   "call": {
+    "circuit": "prove",
+    "contractAddress": "d423459f3e431d515956ff95728b5b356ba309d30b187bdea36caf59ef12d403",
+    "txId": "0085e6eea1a6e13b0b47a79529d290ef1664d617f18fb969fd05b91e1e5941904e",
+    "txHash": "1e600ba72f642eb88f91c98f33e76f9575836f1932212e2e9e82eb68b1d374b2",
+    "blockHeight": 374790,
+    "fees": {
+     "paidFees": "212498971428572",
+     "estimatedFees": "212498971428572"
+    },
+    "txExplorer": "https://preview.midnightexplorer.com/transactions/1e600ba72f642eb88f91c98f33e76f9575836f1932212e2e9e82eb68b1d374b2",
+    "contractExplorer": "https://preview.midnightexplorer.com/contracts/d423459f3e431d515956ff95728b5b356ba309d30b187bdea36caf59ef12d403",
+    "at": "2026-12-03T03:35:38.553Z"
+   }
+  }
+ }
+}
