@@ -27,6 +27,7 @@ export const redactErr = (e) => String(e?.stack || e)
 /**
  * Network endpoints. MIDNIGHT_NETWORK=preprod (default) uses Blockfrost and needs BLOCKFROST_MIDNIGHT_PREPROD.
  * MIDNIGHT_NETWORK=preview uses the Midnight-hosted Preview endpoints, which need no token.
+ * MIDNIGHT_INDEXER_HTTP_URL / _WS_URL, MIDNIGHT_NODE_URL / MIDNIGHT_NODE_WS_URL override the endpoints on preview and preprod.
  * MIDNIGHT_NETWORK=mainnet uses Blockfrost Midnight Mainnet and needs BLOCKFROST_MIDNIGHT_MAINNET.
  */
 export function midnightEnv(env = process.env) {
@@ -44,14 +45,21 @@ export function midnightEnv(env = process.env) {
       proofServer,
     };
   }
+  const ov = (k) => (env[k] && env[k].trim() ? env[k].trim() : undefined);
+  const ovIndexer = ov('MIDNIGHT_INDEXER_HTTP_URL');
+  const ovNode = ov('MIDNIGHT_NODE_URL');
+  const ovNodeWS = ov('MIDNIGHT_NODE_WS_URL');
+  const wsOf = (u) => u.replace(/^http/i, 'ws');
   if (network === 'preview') {
+    // Midnight-hosted public Preview endpoints (no token). Every URL can be overridden from env.
+    const indexer = ovIndexer ?? 'https://indexer.preview.midnight.network/api/v4/graphql';
     return {
       walletNetworkId: NetworkId.NetworkId.Preview,
       networkId: 'preview',
-      indexer: 'https://indexer.preview.midnight.network/api/v4/graphql',
-      indexerWS: 'wss://indexer.preview.midnight.network/api/v4/graphql/ws',
-      node: 'https://rpc.preview.midnight.network',
-      nodeWS: 'wss://rpc.preview.midnight.network',
+      indexer,
+      indexerWS: ov('MIDNIGHT_INDEXER_WS_URL') ?? (ovIndexer ? wsOf(indexer) + '/ws' : 'wss://indexer.preview.midnight.network/api/v4/graphql/ws'),
+      node: ovNode ?? 'https://rpc.preview.midnight.network',
+      nodeWS: ovNodeWS ?? 'wss://rpc.preview.midnight.network',
       proofServer,
     };
   }
@@ -70,8 +78,20 @@ export function midnightEnv(env = process.env) {
     };
   }
   if (network !== 'preprod') throw new Error(`MIDNIGHT_NETWORK must be "preprod", "preview", "mainnet" or "undeployed" (got "${network}")`);
+  if (ovIndexer) {
+    // Own endpoints (self-hosted node + indexer, or another provider): no Blockfrost token needed.
+    return {
+      walletNetworkId: NetworkId.NetworkId.PreProd,
+      networkId: 'preprod',
+      indexer: ovIndexer,
+      indexerWS: ov('MIDNIGHT_INDEXER_WS_URL') ?? wsOf(ovIndexer) + '/ws',
+      node: ovNode ?? 'http://127.0.0.1:9944',
+      nodeWS: ovNodeWS ?? 'ws://127.0.0.1:9944',
+      proofServer,
+    };
+  }
   const t = env.BLOCKFROST_MIDNIGHT_PREPROD;
-  if (!t) throw new Error('Set BLOCKFROST_MIDNIGHT_PREPROD (free Blockfrost Midnight Preprod project id), or MIDNIGHT_NETWORK=preview');
+  if (!t) throw new Error('Set BLOCKFROST_MIDNIGHT_PREPROD (Blockfrost Midnight Preprod project id), or MIDNIGHT_INDEXER_HTTP_URL (+ _WS_URL, MIDNIGHT_NODE_URL, MIDNIGHT_NODE_WS_URL), or MIDNIGHT_NETWORK=preview');
   const q = `?project_id=${encodeURIComponent(t)}`;
   return {
     walletNetworkId: NetworkId.NetworkId.PreProd,
@@ -97,7 +117,7 @@ export function explorerBase(networkId = midnightEnv().networkId) {
 export async function assertProofServer(url = preprodEnv().proofServer) {
   let v;
   try { const r = await fetch(url + '/version', { signal: AbortSignal.timeout(4000) }); v = (await r.text()).trim(); }
-  catch (e) { throw new Error(`Proof server not reachable at ${url}. Start: docker run -p 6300:6300 midnightntwrk/proof-server:9.0.0 midnight-proof-server -v`); }
+  catch (e) { throw new Error(`Proof server not reachable at ${url}. Start: docker run -p 6300:6300 midnightntwrk/proof-server:9.0.2`); }
   if (!v.startsWith('9.')) throw new Error(`Proof server at ${url} is ${v}; ledger 9 needs proof server 9.0.0`);
   return v;
 }

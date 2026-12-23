@@ -81,7 +81,7 @@ export function normalizeIntentV2(input) {
         condition: i.condition.toUpperCase(),
         finishAfter: i.finishAfter === null ? null : uint(i.finishAfter, 'finishAfter', U32),
         cancelAfter: uint(i.cancelAfter, 'cancelAfter', U32),
-        midnightNetwork: oneOf(i.midnightNetwork, 'midnightNetwork', ['local', 'preprod', 'mainnet']),
+        midnightNetwork: oneOf(i.midnightNetwork, 'midnightNetwork', ['local', 'preprod', 'preview', 'mainnet']),
         circuitArtifactId: i.circuitArtifactId,
         policyId: ident(i.policyId, 'policyId', 64),
         policyVersion: uint(i.policyVersion, 'policyVersion', U32),

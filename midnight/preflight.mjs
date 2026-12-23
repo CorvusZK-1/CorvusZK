@@ -1,7 +1,7 @@
 // Preflight for Preprod deployment. Prints status only; never prints the token or seeds.
-import fs from 'node:fs'; import { preprodConfig, redact } from '../dist/midnight-config.js';
+import fs from 'node:fs'; import { midnightConfig, redact } from '../dist/midnight-config.js';
 import { WalletFacade } from '@midnightntwrk/wallet-sdk';
-const c = preprodConfig(); const res = {};
+const c = midnightConfig(); const res = {};
 const gql = async q => fetch(c.indexerHttpUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: q }) });
 let r = await gql('{ block { height } }'); res.indexer = `${r.status} tip=${(await r.json()).data?.block?.height}`;
 r = await fetch(c.nodeRpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'system_chain', params: [] }) }); res.nodeRpc = `${r.status} chain=${(await r.json()).result}`;

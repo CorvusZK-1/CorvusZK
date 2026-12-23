@@ -15,7 +15,7 @@ export type IntentV2 = {
     /** XRPL (Ripple-epoch) seconds. */
     finishAfter: number | null;
     cancelAfter: number;
-    midnightNetwork: 'local' | 'preprod' | 'mainnet';
+    midnightNetwork: 'local' | 'preprod' | 'preview' | 'mainnet';
     /** sha256 over the deployed circuit verifier keys (sdk-bridge circuitArtifactId). */
     circuitArtifactId: string;
     policyId: string;

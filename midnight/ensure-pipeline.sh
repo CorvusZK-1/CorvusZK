@@ -13,7 +13,7 @@ if ! curl -s -m3 $PS_URL/version | grep -q "^9\."; then  # ledger 9 needs proof 
   command -v docker >/dev/null || (cd /tmp && curl -sfL https://download.docker.com/linux/static/stable/x86_64/docker-27.3.1.tgz -o d.tgz && tar xzf d.tgz && sudo cp docker/* /usr/local/bin/)
   pgrep dockerd >/dev/null || (sudo nohup dockerd --iptables=false --bridge=none >/tmp/dockerd.log 2>&1 &) ; sleep 6
   sudo docker start ps9 >/dev/null 2>&1 || sudo docker run -d --name ps9 --network host midnightntwrk/proof-server:9.0.0 midnight-proof-server -v >/dev/null; sleep 8; fi
-[ -n "${BLOCKFROST_MIDNIGHT_PREPROD:-}" ] || { echo "BLOCKFROST_MIDNIGHT_PREPROD not set"; exit 1; }
+[ -n "${BLOCKFROST_MIDNIGHT_PREPROD:-}" ] || [ -n "${MIDNIGHT_INDEXER_HTTP_URL:-}" ] || [ "${MIDNIGHT_NETWORK:-}" = preview ] || { echo "BLOCKFROST_MIDNIGHT_PREPROD (or MIDNIGHT_INDEXER_HTTP_URL, or MIDNIGHT_NETWORK=preview) not set"; exit 1; }
 done_deploy=$($N -e "try{const d=require('./deployments.preprod.json');process.stdout.write(d.deployments?.condition?.call?.txHash?'yes':'no')}catch{process.stdout.write('no')}")
 done_e2e=$($N -e "try{const d=require('./deployments.preprod.json');process.stdout.write(d.e2e?.xrplFinish?'yes':'no')}catch{process.stdout.write('no')}")
 if pgrep -f "[n]ode .*deploy[.]mjs" >/dev/null; then echo "deploy running: $(tail -1 logs/deploy.log | cut -c1-160)";

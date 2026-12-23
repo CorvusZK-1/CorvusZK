@@ -163,7 +163,9 @@ export async function proveLocal(o) {
 }
 
 /** Load deployments.preprod.json (or custom path). Does not touch secrets files. */
-export function loadDeployments(deploymentsPath = path.join(here, 'deployments.preprod.json')) {
+// Preview uses deployments.preview.json (MIDNIGHT_NETWORK=preview); everything else keeps deployments.preprod.json.
+const NET_FILE = (process.env.MIDNIGHT_NETWORK ?? '').toLowerCase() === 'preview' ? 'preview' : 'preprod';
+export function loadDeployments(deploymentsPath = path.join(here, `deployments.${NET_FILE}.json`)) {
   if (!fs.existsSync(deploymentsPath)) return null;
   return JSON.parse(fs.readFileSync(deploymentsPath, 'utf8'));
 }
@@ -275,7 +277,7 @@ export async function decodeContractState(read) {
 }
 
 export const defaultManagedRoot = path.join(here, 'managed');
-export const defaultDeploymentsPath = path.join(here, 'deployments.preprod.json');
+export const defaultDeploymentsPath = path.join(here, `deployments.${NET_FILE}.json`);
 
 /**
  * Build Compact witness factories from plain private inputs (caller-supplied; never logged).

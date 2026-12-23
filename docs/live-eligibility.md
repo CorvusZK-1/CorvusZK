@@ -25,8 +25,8 @@ docker run --rm -p 6300:6300 midnightntwrk/proof-server:9.0.0 midnight-proof-ser
 
 Health check: `curl -s http://localhost:6300/` should return JSON with `"status":"ok"`. See [proof-server.md](proof-server.md). Whoever runs this server sees the prove and reveal witnesses, including the preimage at reveal time. That is after `prove()` has succeeded.
 
-4. `BLOCKFROST_MIDNIGHT_PREPROD` set to your Blockfrost Midnight Preprod project id. It is sent as a query parameter and is never printed.
-5. `midnight/.wallets.preprod.json` (gitignored), the same deployer wallet `midnight/deploy.mjs` uses, with NIGHT registered for DUST. This script does not register DUST and does not wait for a faucet. If DUST is 0 it stops.
+4. Preprod: `BLOCKFROST_MIDNIGHT_PREPROD` set to your Blockfrost Midnight Preprod project id (query parameter, never printed), or `MIDNIGHT_INDEXER_HTTP_URL` for your own endpoints. Preview: `MIDNIGHT_NETWORK=preview`, no token.
+5. `midnight/.wallets.<network>.json` (gitignored; `.wallets.preview.json` for Preview), the same deployer wallet `midnight/deploy.mjs` uses, with NIGHT registered for DUST. This script does not register DUST and does not wait for a faucet. If DUST is 0 it stops.
 6. Outbound access to the XRPL testnet faucet (`faucet.altnet.rippletest.net`) and `wss://s.altnet.rippletest.net` or `XRPL_TESTNET_WSS`. The script funds two throwaway testnet accounts in memory and discards the seeds.
 
 ## Command

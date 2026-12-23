@@ -16,7 +16,8 @@ How a staff engineer posts a **new** proof transaction (`callTx`: `attest` or `p
 ## Configure (env names only)
 
 ```bash
-export BLOCKFROST_MIDNIGHT_PREPROD=…   # free Blockfrost "Midnight Preprod" project
+export BLOCKFROST_MIDNIGHT_PREPROD=…   # Blockfrost "Midnight Preprod" project (closes 30 Dec 2026)
+# or: export MIDNIGHT_NETWORK=preview     # Midnight-hosted Preview, no token (see networks-and-endpoints.md)
 export MIDNIGHT_PROOF_SERVER=http://localhost:6300
 # optional:
 export MN_SYNC_TIMEOUT_MS=90000
@@ -74,7 +75,7 @@ Submits need a ledger 9 deploy first (`node midnight/deploy.mjs`); the 3 Nov con
 
 | Message | Meaning |
 |---|---|
-| missing blockfrostProjectId | Set `BLOCKFROST_MIDNIGHT_PREPROD` or pass `blockfrostProjectId` |
+| MidnightBackend not available | Set `BLOCKFROST_MIDNIGHT_PREPROD`, pass `blockfrostProjectId`, set `MIDNIGHT_INDEXER_HTTP_URL`, or use `mode: 'preview'` |
 | proof server not reachable | Start Docker proof server on port 6300 |
 | wallet did not sync within …ms | Raise `MN_SYNC_TIMEOUT_MS`, or restore/save `.wallet-state.*.preprod.json` |
 | DUST balance is 0 | Register NIGHT for DUST via `deploy.mjs` / faucet path first |
