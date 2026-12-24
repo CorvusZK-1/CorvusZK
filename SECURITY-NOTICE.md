@@ -1,7 +1,7 @@
 # Security notice: CorvusZK demo credential signature is not secure
 
 **Date:** 26 November 2026 (America/Los_Angeles)  
-**Contact:** cory.raven1@gmail.com
+**Contact:** [GitHub Security Advisories](https://github.com/CorvusZK-1/CorvusZK/security/advisories/new)
 
 The eligibility demo in CorvusZK (`contracts/eligibility.compact` and the "mock issuer" in `midnight/eligibility.mjs`) uses a custom signature scheme written for demonstration. An engineering review found that anyone who receives **one** credential from that demo issuer can work out the issuer's private signing key and then create valid-looking credentials for anyone.
 
@@ -11,4 +11,4 @@ The eligibility demo in CorvusZK (`contracts/eligibility.compact` and the "mock 
 - **What we are doing:** the demo issuer is now clearly marked insecure and test-only in code, and the SDK refuses mainnet release (`mainnet-not-supported`). `eligibility_v3` (pull request #15, shipped in `corvuszk@1.3.0`) replaces the demo signature with the Compact standard library JubJub Schnorr verifier. It is unaudited and awaiting outside cryptographic review, including the known non-canonical `s + n` response and issuer key custody, rotation, and revocation. The mainnet eligibility instance still uses the insecure demo issuer.
 - **What you should do:** treat any credential from the demo issuer as untrusted. Do not deploy the eligibility contract with real value.
 
-Questions: [cory.raven1@gmail.com](mailto:cory.raven1@gmail.com). To report a new vulnerability, use this repository's [Security Advisories](https://github.com/CorvusZK-1/CorvusZK/security/advisories/new).
+Questions or new vulnerability reports: use this repository's [GitHub Security Advisories](https://github.com/CorvusZK-1/CorvusZK/security/advisories/new) (Security → Report a vulnerability).
