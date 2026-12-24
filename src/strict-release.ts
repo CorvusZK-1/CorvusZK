@@ -77,7 +77,7 @@ export async function releaseStrict(o: {
   } catch (e) {
     return res('refused', 'malformed-intent: ' + (e as Error).message);
   }
-  // Only the mock issuer exists and its signature leaks the issuer key (CZ-005): no mainnet.
+  // Mainnet stays refused: the demo issuer is insecure (CZ-005), and eligibility_v3 is unreviewed (ADR-004).
   if (intent.environment === 'mainnet' || intent.midnightNetwork === 'mainnet') {
     return res('refused', 'mainnet-not-supported: test networks only until the credential signature is replaced (CZ-005, ADR-004)');
   }

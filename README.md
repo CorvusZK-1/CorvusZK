@@ -10,7 +10,7 @@
 
 **Prove a private fact on Midnight, then release a native XRPL escrow.** CorvusZK is an open-source TypeScript SDK plus four Compact contracts that let an XRPL app hold payment in a standard XRPL escrow until a zero-knowledge check passes on Midnight: "this holder has a valid credential", "age over N", "balance above X", or "condition met". The private inputs never leave the holder's machine. CorvusZK never holds funds or keys.
 
-*Built on [Midnight](https://midnight.network) (Compact, Midnight.js, proof server) and the [XRP Ledger](https://xrpl.org). Midnight Buildathon Wave 3 entry.* All four contracts are live on Midnight mainnet (13 Nov 2026). The full eligibility + XRPL escrow release path (prove, reveal, and EscrowFinish) has been proven on Midnight Preprod + XRPL testnet, and again on Midnight Preview + XRPL testnet (2 Dec 2026, with the draft `eligibility_v3` contract that is not in this release). Since 1.2.0 the SDK can target Midnight Preview, which needs no Blockfrost token; Blockfrost closes Midnight Preprod on 30 Dec 2026. Unaudited. Not for real value. Not affiliated with the Midnight Foundation, Ripple, or the XRPL Foundation.
+*Built on [Midnight](https://midnight.network) (Compact, Midnight.js, proof server) and the [XRP Ledger](https://xrpl.org). Midnight Buildathon Wave 3 entry.* All four contracts are live on Midnight mainnet (13 Nov 2026). The full eligibility + XRPL escrow release path (prove, reveal, and EscrowFinish) has been proven on Midnight Preprod + XRPL testnet, and again on Midnight Preview + XRPL testnet (2 Dec 2026, with the draft `eligibility_v3` contract). This branch carries that draft contract, still unreviewed; the SDK still refuses mainnet release. Since 1.2.0 the SDK can target Midnight Preview, which needs no Blockfrost token; Blockfrost closes Midnight Preprod on 30 Dec 2026. Unaudited. Not for real value. Not affiliated with the Midnight Foundation, Ripple, or the XRPL Foundation.
 
 > **Security notice (26 Nov 2026):** The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses the insecure demo issuer and must not be used with real value. Anyone who holds one demo credential can recover the issuer's signing key. There is no known real-value use. Details: [SECURITY-NOTICE.md](SECURITY-NOTICE.md).
 
@@ -26,7 +26,7 @@
    npm run simulate             # runs the compiled Compact circuits: pass and refuse cases
    npm run example:eligibility  # mock credential → prove → refusal before reveal → fulfillment from revealed state
    ```
-3. **Recompile the contracts (1 min).** With the [Compact toolchain](https://docs.midnight.network/) installed: `compact update 0.36.0 && npm run compile:check`. It compiles all four contracts and checks the output matches the committed `midnight/managed/` artifacts byte for byte. [CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml) does the same on every push.
+3. **Recompile the contracts (1 min).** With the [Compact toolchain](https://docs.midnight.network/) installed: `compact update 0.36.0 && npm run compile:check`. It compiles all six contracts (`condition`, `age_over`, `balance_above`, `eligibility`, `eligibility_v2`, draft `eligibility_v3`) and checks the output matches the committed `midnight/managed/` artifacts byte for byte. [CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml) does the same on every push.
 4. **Check the chain evidence.** The [deployed contracts table](#deployed-contracts) links every address and proof transaction.
 5. **Read the limits.** [Security model](#security-model): what XRPL does and does not enforce, and who must be trusted.
 
@@ -34,8 +34,8 @@
 
 | Path | What it is |
 |---|---|
-| [`contracts/`](contracts/) | The four Compact contracts: `eligibility`, `condition`, `age_over`, `balance_above` |
-| [`midnight/witnesses.ts`](midnight/witnesses.ts) | Typed witness implementations (private inputs) for all four contracts, checked against the compiler's generated types |
+| [`contracts/`](contracts/) | Compact contracts: `eligibility`, `eligibility_v2`, draft `eligibility_v3`, `condition`, `age_over`, `balance_above` |
+| [`midnight/witnesses.ts`](midnight/witnesses.ts) | Typed witness implementations (private inputs), checked against the compiler's generated types |
 | [`midnight/managed/`](midnight/managed/) | Compiler output: TypeScript contract API, ZKIR circuits, proving and verifying keys (the large proving keys are in the repo only, not the npm package) |
 | [`midnight/eligibility.mjs`](midnight/eligibility.mjs) | Mock issuer, Schnorr credential, XRPL preimage binding, `fulfillmentFromRevealedLedger` |
 | [`midnight/sdk-bridge.mjs`](midnight/sdk-bridge.mjs), [`providers.mjs`](midnight/providers.mjs), [`wallet9.mjs`](midnight/wallet9.mjs) | Midnight.js provider stack: wallet, proof server, indexer, deploy, `callTx`, ledger reads |

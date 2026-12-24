@@ -184,6 +184,7 @@ for (const V of elig ? [2, 3] : []) {
       issuer: useIssuer, credential, holderSecret, asOf, preimageCommit: d.sampled.publicTerms.preimageCommit,
       escrow: { owner: d.payer.address, offerSequence: d.intent.offerSequence, destination: d.merchant.address },
       reveal, releasePreimage: reveal ? d.sampled.holder.preimage : undefined,
+      ...(V === 3 ? { blockTime: asOf + 60n } : {}),
     });
     return run;
   }

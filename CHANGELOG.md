@@ -4,6 +4,8 @@ All dates are Pacific time. Unaudited. Not for real value. The full eligibility 
 
 ## Unreleased
 
+- Draft `eligibility_v3` (PR #15), rebased onto 1.2.0. The demo credential signature is replaced with the Compact standard library's JubJub Schnorr verifier and compact-runtime's signer (CZ-005). v3 also ties expiry to Midnight block time through a one-day proof window (CZ-007). Strict release, SDK deploy, and the payment lifecycle tests accept `eligibility_v3`. The live v3 script follows `MIDNIGHT_NETWORK` (`preprod` or `preview`) and the per-network wallet files. Mainnet release stays refused. Not reviewed. Unaudited. Not for real value. Plan: [docs/cz-005-issuer-replacement.md](docs/cz-005-issuer-replacement.md).
+
 ## 1.2.0 — 22 Dec 2026
 
 - Midnight Preview switch. Midnight endpoints are configurable from env (`MIDNIGHT_NETWORK`, `MIDNIGHT_INDEXER_HTTP_URL`, `MIDNIGHT_INDEXER_WS_URL`, `MIDNIGHT_NODE_URL`, `MIDNIGHT_NODE_WS_URL`, `MIDNIGHT_PROOF_SERVER`). `blockfrostProjectId` is optional. First-class `preview` network (Midnight-hosted endpoints, no token). Preprod via Blockfrost is unchanged when none of this is set. Blockfrost closes Midnight Preprod on 30 Dec 2026.

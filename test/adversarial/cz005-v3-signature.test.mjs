@@ -130,10 +130,17 @@ if (elig) {
     // Deployer picks asOf = 999,999,999 (the v1/v2 attack). Proving happens "now" by block time.
     await assert.rejects(run({ issuer, credential, holderSecret, asOf: 999_999_999n, blockTime: BigInt(Math.floor(Date.now() / 1000)) }), /proof window closed/);
   });
+  test('CZ-007 v3: an already-expired credential cannot prove with a current asOf', async () => {
+    const issuer = elig.createIssuerV3();
+    const holderSecret = new Uint8Array(crypto.randomBytes(32));
+    const credential = await elig.issueCredentialV3(issuer, { holderSecret, credentialType: 'kyc-pass', expiry: asOf - 1n });
+    await assert.rejects(run({ issuer, credential, holderSecret, blockTime: asOf + 60n }), /credential expired/);
+  });
   test('CZ-007 v3: proof window is one day after asOf', async () => {
     const f = await fresh();
     const w = BigInt(await elig.proofWindowSecondsV3());
     assert.equal(w, 86400n);
+    assert.equal((await run({ ...f, blockTime: asOf })).ledger.proven, true);
     assert.equal((await run({ ...f, blockTime: asOf + w - 1n })).ledger.proven, true);
     await assert.rejects(run({ ...f, blockTime: asOf + w }), /proof window closed/);
   });
@@ -146,6 +153,13 @@ if (elig) {
     const holderSecret = new Uint8Array(crypto.randomBytes(32));
     const credential = await elig.issueCredentialV3(issuer, { holderSecret, credentialType: 'kyc-pass', expiry: asOf + 3600n });
     await assert.rejects(run({ issuer, credential, holderSecret, blockTime: asOf + 60n }), /credential expired/);
+  });
+  test('CZ-007 v3: credential valid exactly through asOf + window proves', async () => {
+    const issuer = elig.createIssuerV3();
+    const holderSecret = new Uint8Array(crypto.randomBytes(32));
+    const w = BigInt(await elig.proofWindowSecondsV3());
+    const credential = await elig.issueCredentialV3(issuer, { holderSecret, credentialType: 'kyc-pass', expiry: asOf + w });
+    assert.equal((await run({ issuer, credential, holderSecret, blockTime: asOf + 60n })).ledger.proven, true);
   });
 
   test('v1 and v2 still run unchanged (recorded demo stays valid)', async () => {

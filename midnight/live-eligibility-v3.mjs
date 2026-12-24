@@ -3,12 +3,17 @@
  * Not run in CI.
  *
  * XRPL testnet EscrowCreate (payer-side preimage) -> IntentV2 registered in a policy registry
- * -> Midnight Preprod deploy eligibility_v3 bound to the intent hash -> prove -> reveal
+ * -> Midnight deploy eligibility_v3 bound to the intent hash -> prove -> reveal
  * -> releaseStrict (strict indexer read, artifact check, escrow check) -> XRPL EscrowFinish.
+ *
+ * Network: MIDNIGHT_NETWORK=preprod (default) or preview. Preview uses Midnight-hosted endpoints
+ * and needs no Blockfrost token. Preprod uses Blockfrost unless MIDNIGHT_INDEXER_HTTP_URL is set.
+ * Wallets: midnight/.wallets.<network>.json (or MN_WALLET_DIR). See docs/networks-and-endpoints.md.
  *
  * Prints transaction hashes and explorer links only. Never prints seeds, the Blockfrost project id,
  * the issuer key, the holder secret, or the preimage.
- * Run: /workspace/dapps/with-preprod-key.sh node midnight/live-eligibility-v3.mjs  (after npm run build)
+ * Run: npm run build && node midnight/live-eligibility-v3.mjs
+ *      MIDNIGHT_NETWORK=preview npm run build && node midnight/live-eligibility-v3.mjs
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -20,15 +25,21 @@ import { midnightLinks, xrplLinks } from './live-eligibility.mjs';
 import { circuitArtifactId } from './sdk-bridge.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const RIPPLE_EPOCH = 946684800;
 const redact = (e) => String(e?.stack || e).replace(/project_id=[^&\s"']+/g, 'project_id=***');
 const log = (...a) => console.error(new Date().toISOString(), ...a);
 
 export async function main() {
+  const net = (process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase();
+  if (net !== 'preprod' && net !== 'preview') throw new Error('MIDNIGHT_NETWORK must be preprod or preview');
   const token = process.env.BLOCKFROST_MIDNIGHT_PREPROD;
-  if (!token) throw new Error('Set BLOCKFROST_MIDNIGHT_PREPROD (use /workspace/dapps/with-preprod-key.sh)');
+  if (net === 'preprod' && !token && !process.env.MIDNIGHT_INDEXER_HTTP_URL) {
+    throw new Error('Set BLOCKFROST_MIDNIGHT_PREPROD to a Blockfrost Midnight Preprod project id, or MIDNIGHT_INDEXER_HTTP_URL for your own endpoints, or MIDNIGHT_NETWORK=preview.');
+  }
   const walletDir = process.env.MN_WALLET_DIR ?? here;
-  if (!fs.existsSync(path.join(walletDir, '.wallets.preprod.json'))) throw new Error('Missing .wallets.preprod.json in MN_WALLET_DIR or midnight/ (Preprod test deployer wallet)');
+  const walletFile = path.join(walletDir, `.wallets.${net}.json`);
+  if (!fs.existsSync(walletFile)) {
+    throw new Error(`Missing .wallets.${net}.json in MN_WALLET_DIR or midnight/ (${net} test deployer wallet)`);
+  }
   const proofServer = process.env.MIDNIGHT_PROOF_SERVER ?? 'http://localhost:6300';
   const dist = await import(pathToFileURL(path.join(here, '..', 'dist', 'index.js')).href);
 
@@ -44,8 +55,14 @@ export async function main() {
 
   const client = new xrpl.Client(process.env.XRPL_TESTNET_WSS ?? dist.XRPL_TESTNET_WSS);
   await client.connect();
-  const backend = new dist.MidnightBackend({ blockfrostProjectId: token, mode: 'preprod', proofServer, syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 600_000) });
-  const registryFile = path.join(here, 'logs', 'v3-policy-registry.json');
+  const backend = new dist.MidnightBackend({
+    blockfrostProjectId: token,
+    mode: net,
+    network: net,
+    proofServer,
+    syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 600_000),
+  });
+  const registryFile = path.join(here, 'logs', `v3-policy-registry.${net}.json`);
   const registry = new dist.FilePolicyRegistry(registryFile);
   let contractAddress;
   try {
@@ -62,8 +79,8 @@ export async function main() {
       protocolVersion: 2, domain: 'corvuszk:intent:v2', environment: 'testnet', xrplNetworkId: networkId,
       owner: payer.address, offerSequence: created.offerSequence, destination: destination.address, destinationTag: null,
       asset: 'XRP', amountDrops: node.Amount, condition: terms.condition, finishAfter: null, cancelAfter: node.CancelAfter,
-      midnightNetwork: 'preprod', circuitArtifactId: circuitArtifactId('eligibility_v3'),
-      policyId: 'corvuszk-preprod-v3-run', policyVersion: 1,
+      midnightNetwork: net, circuitArtifactId: circuitArtifactId('eligibility_v3'),
+      policyId: `corvuszk-${net}-v3-run`, policyVersion: 1,
       issuerX: issuer.publicKey.x.toString(16), issuerY: issuer.publicKey.y.toString(16),
       credentialType: 'kyc-pass', asOf: asOf.toString(),
       intentId: 'intent-' + crypto.randomUUID(), issuedAt: nowSec(), expiresAt: nowSec() + Number(process.env.INTENT_TTL_SEC ?? 43200),
@@ -72,7 +89,7 @@ export async function main() {
     registry.registerIntent(intent.intentId, intentHash);
     const escrow = { owner: payer.address, offerSequence: created.offerSequence, destination: destination.address };
 
-    log('deploying eligibility_v3 on Midnight Preprod');
+    log(`deploying eligibility_v3 on Midnight ${net}`);
     const deployed = await backend.deployEligibility({ contractVersion: 3, intentHash: Buffer.from(intentHash, 'hex'), issuer, credentialType: 'kyc-pass', asOf, preimageCommit: terms.preimageCommit, escrow });
     contractAddress = deployed.contractAddress;
     registry.bindContract(intent.intentId, contractAddress);
@@ -96,7 +113,7 @@ export async function main() {
     const tx = await client.request({ command: 'tx', transaction: rel.txHash });
     return {
       template: 'eligibility_v3', issuerScheme: elig.V3_SCHEME, trustMode: 'trusted-policy-party', preimageHolder: 'payer',
-      intentId: intent.intentId, intentHash,
+      midnightNetwork: net, intentId: intent.intentId, intentHash,
       xrplCreate: xrplLinks(created.hash, created.feeDrops),
       midnightDeploy: midnightLinks(deployed), midnightProve: midnightLinks(proved), midnightReveal: midnightLinks(revealed),
       strictRelease: { status: rel.status, retry: again.status },

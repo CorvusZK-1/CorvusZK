@@ -55,4 +55,27 @@ const B32 = new rt.CompactTypeBytes(32);
     res.eligibility_reveal = 'proven=' + revealed.ledger.proven + ',preimageRevealed=' + revealed.ledger.preimageRevealed;
   } catch (e) { res.eligibility_reveal = 'ERR ' + e.message.slice(0, 80); }
 }
+// eligibility_v3 (stdlib JubJub Schnorr issuer, CZ-007 proof window; local compact-runtime only)
+{ const elig = await import('./eligibility.mjs');
+  const issuer = elig.createIssuerV3();
+  const holderSecret = crypto.randomBytes(32);
+  const asOf = 1_700_000_000n;
+  const expiry = asOf + 86_400n * 30n;
+  const credential = await elig.issueCredentialV3(issuer, { holderSecret, credentialType: 'kyc-pass', expiry });
+  const bound = elig.createBoundPreimage();
+  const escrow = { owner: Buffer.alloc(20, 0x11), offerSequence: 17, destination: Buffer.alloc(20, 0x22) };
+  const args = { contractVersion: 3, intentHash: crypto.randomBytes(32), issuer, credential, holderSecret, asOf, blockTime: asOf + 60n, preimageCommit: bound.preimageCommit, escrow };
+  try {
+    const proved = await elig.runEligibility(args);
+    res.eligibility_v3_prove = 'proven=' + proved.ledger.proven + ',preimageRevealed=' + proved.ledger.preimageRevealed;
+  } catch (e) { res.eligibility_v3_prove = 'ERR ' + e.message.slice(0, 80); }
+  try {
+    await elig.runEligibility({ ...args, only: 'reveal', reveal: true, releasePreimage: bound.preimage });
+    res.eligibility_v3_revealBeforeProve = 'UNEXPECTED PASS';
+  } catch (e) { res.eligibility_v3_revealBeforeProve = 'rejected: ' + e.message.slice(0, 60); }
+  try {
+    const revealed = await elig.runEligibility({ ...args, reveal: true, releasePreimage: bound.preimage });
+    res.eligibility_v3_reveal = 'proven=' + revealed.ledger.proven + ',preimageRevealed=' + revealed.ledger.preimageRevealed;
+  } catch (e) { res.eligibility_v3_reveal = 'ERR ' + e.message.slice(0, 80); }
+}
 console.log(JSON.stringify(res, null, 1));

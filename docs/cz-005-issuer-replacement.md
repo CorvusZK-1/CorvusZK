@@ -1,6 +1,6 @@
 # CZ-005: replacing the demo credential signature (plan and status)
 
-**Status:** in progress on a draft branch. Not reviewed. Not deployed anywhere. Test networks only.
+**Status:** draft on this branch, rebased onto 1.2.0. Not reviewed. Test networks only. A Preview run of an earlier draft is recorded in [receipts/preview-2026-12-02.md](../receipts/preview-2026-12-02.md); that receipt is history, not a review.
 See [SECURITY-NOTICE.md](../SECURITY-NOTICE.md) for the problem: the demo eligibility issuer's signature lets a
 holder of one credential recover the issuer key.
 
@@ -60,8 +60,10 @@ CZ-007 apply to the `age_over` / `balance_above` templates and are not changed h
   Default stays `eligibility_v2` so existing callers are unchanged.
 - `MidnightBackend.deployEligibility / callEligibility / readEligibilityState` take `contractVersion: 3`.
 - The payment lifecycle tests run for both v2 and v3.
-- `midnight/live-eligibility-v3.mjs`: XRPL testnet escrow -> IntentV2 + policy registry -> Preprod deploy of v3 ->
-  prove -> reveal -> `releaseStrict` -> EscrowFinish. Test networks only.
+- `midnight/live-eligibility-v3.mjs`: XRPL testnet escrow -> IntentV2 + policy registry -> deploy of v3 on
+  `MIDNIGHT_NETWORK` (`preprod` or `preview`) -> prove -> reveal -> `releaseStrict` -> EscrowFinish.
+  Uses `src/midnight-config.ts` through `MidnightBackend`, per-network wallet files
+  (`.wallets.<network>.json`), and IntentV2 `midnightNetwork` matching the backend. Test networks only.
 
 ## Remaining work
 
