@@ -2,7 +2,7 @@
 
 ## Security notice (26 Nov 2026)
 
-The eligibility demo issuer's signature is **not secure**. Anyone who holds one demo credential can recover the issuer's signing key. The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses that insecure demo issuer and must not be used with real value. There is no known real-value use. Full notice: [SECURITY-NOTICE.md](SECURITY-NOTICE.md). Contact: cory.raven1@gmail.com.
+The eligibility demo issuer's signature is **not secure**. Anyone who holds one demo credential can recover the issuer's signing key. The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses that insecure demo issuer and must not be used with real value. There is no known real-value use. Full notice: [SECURITY-NOTICE.md](SECURITY-NOTICE.md). Contact: [GitHub Security Advisories](https://github.com/CorvusZK-1/CorvusZK/security/advisories/new).
 
 ## Non-custodial by design
 
