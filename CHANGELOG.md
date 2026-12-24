@@ -1,10 +1,13 @@
 # Changelog
 
-All dates are Pacific time. Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet only.
+All dates are Pacific time. Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet and on Midnight Preview + XRPL testnet only.
 
-## Unreleased
+## 1.3.0 — 23 Dec 2026
 
-- Draft `eligibility_v3` (PR #15), rebased onto 1.2.0. The demo credential signature is replaced with the Compact standard library's JubJub Schnorr verifier and compact-runtime's signer (CZ-005). v3 also ties expiry to Midnight block time through a one-day proof window (CZ-007). Strict release, SDK deploy, and the payment lifecycle tests accept `eligibility_v3`. The live v3 script follows `MIDNIGHT_NETWORK` (`preprod` or `preview`) and the per-network wallet files. Mainnet release stays refused. Not reviewed. Unaudited. Not for real value. Plan: [docs/cz-005-issuer-replacement.md](docs/cz-005-issuer-replacement.md).
+- `eligibility_v3` (pull request #15) is now on `main`. The demo credential signature is replaced with the Compact standard library's JubJub Schnorr verifier and compact-runtime's signer (CZ-005). v3 also ties expiry to Midnight block time through a one-day proof window (CZ-007).
+- Strict release, SDK deploy, and the payment lifecycle tests accept `eligibility_v3`. The live v3 script (`npm run live:eligibility-v3`) follows `MIDNIGHT_NETWORK` (`preprod` or `preview`) and the per-network wallet files. Review fixes: a per-run policy registry file, a proof-server check before the XRPL testnet escrow is created, and a corrected `MIDNIGHT_NETWORK=preview` usage comment.
+- Added the live `eligibility_v3` receipts from 23 Dec 2026 on Midnight Preview + XRPL testnet ([receipts/preview-2026-12-23-v3.md](receipts/preview-2026-12-23-v3.md)). The earlier Preview and Preprod receipts are kept as history.
+- `eligibility_v3` is still unaudited and for test networks only. Mainnet release stays refused (`mainnet-not-supported`). Unaudited. Not for real value. Plan: [docs/cz-005-issuer-replacement.md](docs/cz-005-issuer-replacement.md).
 
 ## 1.2.0 — 22 Dec 2026
 
