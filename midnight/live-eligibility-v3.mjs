@@ -12,8 +12,8 @@
  *
  * Prints transaction hashes and explorer links only. Never prints seeds, the Blockfrost project id,
  * the issuer key, the holder secret, or the preimage.
- * Run: npm run build && node midnight/live-eligibility-v3.mjs
- *      MIDNIGHT_NETWORK=preview npm run build && node midnight/live-eligibility-v3.mjs
+ * Run: npm run live:eligibility-v3
+ *      MIDNIGHT_NETWORK=preview npm run live:eligibility-v3
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,6 +23,7 @@ import * as xrpl from 'xrpl';
 import * as elig from './eligibility.mjs';
 import { midnightLinks, xrplLinks } from './live-eligibility.mjs';
 import { circuitArtifactId } from './sdk-bridge.mjs';
+import { assertProofServer } from './wallet9.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const redact = (e) => String(e?.stack || e).replace(/project_id=[^&\s"']+/g, 'project_id=***');
@@ -41,6 +42,7 @@ export async function main() {
     throw new Error(`Missing .wallets.${net}.json in MN_WALLET_DIR or midnight/ (${net} test deployer wallet)`);
   }
   const proofServer = process.env.MIDNIGHT_PROOF_SERVER ?? 'http://localhost:6300';
+  await assertProofServer(proofServer);
   const dist = await import(pathToFileURL(path.join(here, '..', 'dist', 'index.js')).href);
 
   const issuer = elig.createIssuerV3();
@@ -62,7 +64,8 @@ export async function main() {
     proofServer,
     syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 600_000),
   });
-  const registryFile = path.join(here, 'logs', `v3-policy-registry.${net}.json`);
+  // One registry file per invocation so concurrent live runs cannot overwrite each other's records.
+  const registryFile = path.join(here, 'logs', `v3-policy-registry.${net}.${crypto.randomUUID()}.json`);
   const registry = new dist.FilePolicyRegistry(registryFile);
   let contractAddress;
   try {
