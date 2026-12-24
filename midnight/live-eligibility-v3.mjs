@@ -12,8 +12,8 @@
  *
  * Prints transaction hashes and explorer links only. Never prints seeds, the Blockfrost project id,
  * the issuer key, the holder secret, or the preimage.
- * Run: npm run live:eligibility-v3
- *      MIDNIGHT_NETWORK=preview npm run live:eligibility-v3
+ * Run: npm run build && node midnight/live-eligibility-v3.mjs
+ *      npm run build && MIDNIGHT_NETWORK=preview node midnight/live-eligibility-v3.mjs
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -64,8 +64,9 @@ export async function main() {
     proofServer,
     syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 600_000),
   });
-  // One registry file per invocation so concurrent live runs cannot overwrite each other's records.
-  const registryFile = path.join(here, 'logs', `v3-policy-registry.${net}.${crypto.randomUUID()}.json`);
+  // FilePolicyRegistry is single-process. Give each live run its own file under logs/.
+  const runId = `${Date.now()}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  const registryFile = path.join(here, 'logs', `v3-policy-registry.${net}.${runId}.json`);
   const registry = new dist.FilePolicyRegistry(registryFile);
   let contractAddress;
   try {

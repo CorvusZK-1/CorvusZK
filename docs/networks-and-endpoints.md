@@ -34,7 +34,7 @@ Wallet seeds: `midnight/.wallets.<network>.json` (or `MN_WALLET_DIR`). Deploymen
 1. Generate a wallet (above) and copy the public `mn_addr_preview1...` address.
 2. Request tNIGHT at the Preview faucet (captcha; 5,000 tNIGHT per request, rate limited).
 3. Start a proof server 9.0.2 (see [proof-server.md](proof-server.md)).
-4. `MIDNIGHT_NETWORK=preview node midnight/deploy.mjs` (syncs the wallet, registers tNIGHT for DUST, deploys the templates) or `MIDNIGHT_NETWORK=preview npm run live:eligibility` for the full eligibility flow (`midnight/live-eligibility.mjs`). The draft `eligibility_v3` live run is `MIDNIGHT_NETWORK=preview npm run live:eligibility-v3`.
+4. `MIDNIGHT_NETWORK=preview node midnight/deploy.mjs` (syncs the wallet, registers tNIGHT for DUST, deploys the templates) or `MIDNIGHT_NETWORK=preview npm run live:eligibility` for the full eligibility flow (`midnight/live-eligibility.mjs`). The draft `eligibility_v3` live run is `npm run build && MIDNIGHT_NETWORK=preview node midnight/live-eligibility-v3.mjs`.
 5. Intents use `midnightNetwork: 'preview'`; the strict verifier rejects a network that does not match the backend.
 
 Preview deployments and receipts from 2 Dec 2026: [`midnight/deployments.preview.json`](../midnight/deployments.preview.json), [receipts/preview-2026-12-02.md](../receipts/preview-2026-12-02.md). The earlier Preprod receipts are kept as history.
