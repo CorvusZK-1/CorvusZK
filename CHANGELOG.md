@@ -4,6 +4,8 @@ All dates are Pacific time. Unaudited. Not for real value. The full eligibility 
 
 ## Unreleased
 
+- Draft `eligibility_v3` (PR #15), rebased onto 1.2.0. The demo credential signature is replaced with the Compact standard library's JubJub Schnorr verifier and compact-runtime's signer (CZ-005). v3 also ties expiry to Midnight block time through a one-day proof window (CZ-007). Strict release, SDK deploy, and the payment lifecycle tests accept `eligibility_v3`. The live v3 script follows `MIDNIGHT_NETWORK` (`preprod` or `preview`) and the per-network wallet files. Mainnet release stays refused. Not reviewed. Unaudited. Not for real value. Plan: [docs/cz-005-issuer-replacement.md](docs/cz-005-issuer-replacement.md).
+
 ## 1.2.0 — 22 Dec 2026
 
 - Midnight Preview switch. Midnight endpoints are configurable from env (`MIDNIGHT_NETWORK`, `MIDNIGHT_INDEXER_HTTP_URL`, `MIDNIGHT_INDEXER_WS_URL`, `MIDNIGHT_NODE_URL`, `MIDNIGHT_NODE_WS_URL`, `MIDNIGHT_PROOF_SERVER`). `blockfrostProjectId` is optional. First-class `preview` network (Midnight-hosted endpoints, no token). Preprod via Blockfrost is unchanged when none of this is set. Blockfrost closes Midnight Preprod on 30 Dec 2026.
@@ -27,6 +29,7 @@ All dates are Pacific time. Unaudited. Not for real value. The full eligibility 
 
 ## Earlier (Buildathon Wave 3) — Midnight Buildathon Wave 3 (Nov 2026)
 
+- **27 Nov (draft, not reviewed, not deployed):** `eligibility_v3` replaces the demo credential signature with the Compact standard library's JubJub Schnorr verifier and compact-runtime's signer (CZ-005). v3 also fixes CZ-007 (expiry tied to block time through a one-day proof window), is wired into strict release and the SDK, and runs through the payment lifecycle tests. Plan: [docs/cz-005-issuer-replacement.md](docs/cz-005-issuer-replacement.md).
 - **27 Nov:** End-to-end payment lifecycle tests (`test/lifecycle/`, `npm run test:lifecycle`, also part of `test:offline` and CI): create, fund, prove, release, refund and timeout paths. They use the real SDK, the compiled `eligibility_v2` circuit and real XRPL crypto-conditions against an in-memory XRPL ledger and a local Midnight read. No network and no real funds.
 - **26 Nov:** [Security notice](SECURITY-NOTICE.md): the demo eligibility issuer's signature is not secure (a holder of one credential can recover the issuer key). The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses that issuer and must not be used with real value. There is no known real-value use.
 - **26 Nov:** P0 hardening for test networks: trusted policy party release mode, explicit evidence kinds (local runs no longer claim a zero-knowledge proof), signed claims, strict verification, intent binding, one credential per escrow, and a payer-side default preimage holder. The SDK refuses mainnet release while the demo issuer is in use.

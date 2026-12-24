@@ -1,5 +1,5 @@
 /**
- * Typed witness implementations for the four CorvusZK Compact contracts.
+ * Typed witness implementations for the CorvusZK Compact contracts.
  *
  * In Compact, a `witness` declaration is a private input the circuit asks the
  * caller's machine for. It never goes on the public ledger unless the circuit
@@ -36,6 +36,14 @@ import type {
   Ledger as EligibilityLedger,
   Witnesses as EligibilityWitnesses,
 } from './managed/eligibility/contract/index.js';
+import type {
+  Ledger as EligibilityV2Ledger,
+  Witnesses as EligibilityV2Witnesses,
+} from './managed/eligibility_v2/contract/index.js';
+import type {
+  Ledger as EligibilityV3Ledger,
+  Witnesses as EligibilityV3Witnesses,
+} from './managed/eligibility_v3/contract/index.js';
 
 /** 32 zero bytes, used when a witness is asked for before it is known (e.g. preimage before reveal). */
 const zeros32 = (): Uint8Array => new Uint8Array(32);
@@ -165,4 +173,54 @@ export const eligibilityWitnesses: EligibilityWitnesses<EligibilityPrivateState>
   nonceY: ({ privateState }: EligCtx) => [privateState, privateState.signature.nonceY],
   sigS: ({ privateState }: EligCtx) => [privateState, privateState.signature.s],
   releasePreimage: ({ privateState }: EligCtx) => [privateState, privateState.releasePreimage ?? zeros32()],
+};
+
+type EligV2Ctx = WitnessContext<EligibilityV2Ledger, EligibilityPrivateState>;
+
+/** eligibility_v2 uses the same mock-issuer witnesses as eligibility. */
+export const eligibilityV2Witnesses: EligibilityV2Witnesses<EligibilityPrivateState> = {
+  holderSecret: ({ privateState }: EligV2Ctx) => [privateState, privateState.holderSecret],
+  expiry: ({ privateState }: EligV2Ctx) => [privateState, privateState.expiry],
+  nonceX: ({ privateState }: EligV2Ctx) => [privateState, privateState.signature.nonceX],
+  nonceY: ({ privateState }: EligV2Ctx) => [privateState, privateState.signature.nonceY],
+  sigS: ({ privateState }: EligV2Ctx) => [privateState, privateState.signature.s],
+  releasePreimage: ({ privateState }: EligV2Ctx) => [privateState, privateState.releasePreimage ?? zeros32()],
+};
+
+// ---------------------------------------------------------------------------
+// eligibility_v3.compact:
+//   witness holderSecret(): Bytes<32>;  witness expiry(): Uint<64>;
+//   witness signature(): JubjubSchnorrSignature;  witness releasePreimage(): Bytes<32>;
+// ---------------------------------------------------------------------------
+
+/** Private state for eligibility_v3. The signature is the stdlib JubJub Schnorr signature from `issueCredentialV3`. */
+export type EligibilityV3PrivateState = {
+  readonly holderSecret: Uint8Array;
+  readonly expiry: bigint;
+  readonly signature: { readonly announcement: { readonly x: bigint; readonly y: bigint }; readonly response: bigint };
+  readonly releasePreimage?: Uint8Array;
+};
+
+export const createEligibilityV3PrivateState = (o: {
+  holderSecret: Uint8Array;
+  expiry: number | bigint;
+  signature: { announcementX: string | bigint; announcementY: string | bigint; response: string | bigint };
+  releasePreimage?: Uint8Array;
+}): EligibilityV3PrivateState => ({
+  holderSecret: bytes32(o.holderSecret, 'holderSecret'),
+  expiry: BigInt(o.expiry),
+  signature: {
+    announcement: { x: BigInt(o.signature.announcementX), y: BigInt(o.signature.announcementY) },
+    response: BigInt(o.signature.response),
+  },
+  releasePreimage: o.releasePreimage === undefined ? undefined : bytes32(o.releasePreimage, 'releasePreimage'),
+});
+
+type EligV3Ctx = WitnessContext<EligibilityV3Ledger, EligibilityV3PrivateState>;
+
+export const eligibilityV3Witnesses: EligibilityV3Witnesses<EligibilityV3PrivateState> = {
+  holderSecret: ({ privateState }: EligV3Ctx) => [privateState, privateState.holderSecret],
+  expiry: ({ privateState }: EligV3Ctx) => [privateState, privateState.expiry],
+  signature: ({ privateState }: EligV3Ctx) => [privateState, privateState.signature],
+  releasePreimage: ({ privateState }: EligV3Ctx) => [privateState, privateState.releasePreimage ?? zeros32()],
 };

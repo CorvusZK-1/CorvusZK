@@ -16,6 +16,7 @@
     "example:offline": "node examples/escrow-offline.mjs",
     "example:eligibility": "node examples/eligibility-release.mjs",
     "live:eligibility": "npm run build && node midnight/live-eligibility.mjs",
+    "live:eligibility-v3": "npm run build && node midnight/live-eligibility-v3.mjs",
     "test:offline": "node --test test/docs-wording.test.mjs test/unit.test.mjs test/midnight-config.test.mjs test/crypto-condition.test.mjs test/eligibility.test.mjs test/templates.test.mjs test/adversarial/*.test.mjs test/lifecycle/*.test.mjs",
     "test:lifecycle": "node --test test/lifecycle/*.test.mjs",
     "test:xrpl": "node --test test/xrpl.integration.test.mjs",
