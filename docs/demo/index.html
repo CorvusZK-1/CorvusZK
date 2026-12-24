@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Try CorvusZK: a proof-gated XRPL escrow, step by step</title>
-  <meta name="description" content="Walk through a real CorvusZK run: XRP locked in an XRPL testnet escrow, a private eligibility proof on Midnight Preprod, then the escrow released. Every step links to the public block explorer. The four Compact contracts are also live on Midnight mainnet (unaudited, not for real value). Nothing to install." />
+  <meta name="description" content="Walk through a historical CorvusZK run: XRP locked in an XRPL testnet escrow, a private eligibility proof on Midnight Preprod, then the escrow released. Every step links to the public block explorer. Later Preview runs, including eligibility_v3 in corvuszk@1.3.0, are on the homepage. Unaudited, not for real value. Nothing to install." />
   <meta name="theme-color" content="#0b1220" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="demo.css" />
@@ -27,7 +27,7 @@
 
   <main>
     <section class="hero wrap demo-hero">
-      <p class="eyebrow">Interactive demo · Midnight Preprod + XRPL testnet</p>
+      <p class="eyebrow">Interactive demo · historical Midnight Preprod + XRPL testnet replay</p>
       <h1>Watch a private proof<br />release an XRPL escrow.</h1>
       <p class="lede">
         Click through a real CorvusZK run, one step at a time. 20 test XRP were locked in a native XRPL escrow, a
@@ -39,7 +39,7 @@
           <source src="../media/corvuszk-demo.mp4" type="video/mp4" />
           Sorry, your browser can’t play this video. <a href="../media/corvuszk-demo.mp4">Download the 72-second demo</a>.
         </video>
-        <figcaption>72-second demo: live on Midnight Preprod + XRPL testnet</figcaption>
+        <figcaption>72-second demo: historical live run on Midnight Preprod + XRPL testnet</figcaption>
       </figure>
       <div class="notice" role="note">
         <strong>What you are looking at.</strong>
@@ -47,9 +47,10 @@
         Your browser does not create new transactions; the receipts are real and on public testnets.
         This replay uses Midnight Preprod and XRPL testnet: test XRP and test DUST have no value.
         The credential issuer in this run is a <b>MOCK</b> issuer for demonstration, not a real KYC provider.
-        The four Compact contracts are also live on Midnight mainnet (unaudited, not for real value);
-        the mainnet eligibility instance is a demonstration only, and the full prove → reveal →
-        EscrowFinish path has been proven on Preprod + XRPL testnet only.
+        The four original Compact contracts are also live on Midnight mainnet (unaudited, not for real value);
+        the mainnet eligibility instance is a demonstration only. The full prove → reveal →
+        EscrowFinish path has also been proven on Midnight Preview + XRPL testnet, including
+        <code>eligibility_v3</code> on 23 Dec 2026. See the <a href="../">homepage live status</a>.
       </div>
     </section>
 
@@ -117,9 +118,10 @@
         Honest limits: XRPL does not check the Midnight proof by itself. The escrow's release key is revealed on
         Midnight only after the proof succeeds, and the party who created that key (here, the destination) is trusted
         not to release early. The payer cannot. Unaudited. Not for real value. No customers yet.
-        This walkthrough is a Preprod + XRPL testnet replay; the four Compact contracts are also live
+        This walkthrough is a historical Preprod + XRPL testnet replay; the four original Compact contracts are also live
         on Midnight mainnet, where eligibility is a demonstration instance with a mock issuer.
-        The full prove → reveal → EscrowFinish path has been proven on Preprod + XRPL testnet only.
+        The full prove → reveal → EscrowFinish path has also been proven on Midnight Preview + XRPL testnet.
+        This is a trusted-party release model. Unaudited. Not for real value. Mainnet release refused.
         Details are in the <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/security-model.md" target="_blank" rel="noopener">security model</a>.
       </p>
     </section>

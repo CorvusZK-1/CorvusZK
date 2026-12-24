@@ -8,7 +8,7 @@ CorvusZK is a **developer toolkit**, not a bank product and not a custodial wall
 
 Funds never sit with CorvusZK. Secrets and fulfillments stay with the caller.
 
-All four Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The eligibility contract already deployed on Midnight mainnet uses the insecure demo issuer and must not be used with real value ([SECURITY-NOTICE.md](../SECURITY-NOTICE.md)). The full eligibility prove → reveal → XRPL EscrowFinish path has been proven on Midnight Preprod + XRPL testnet only. Addresses and explorer links are in the [README deployed-contracts table](../README.md#deployed-contracts).
+Current release: `corvuszk@1.3.0`. All four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The eligibility contract already deployed on Midnight mainnet uses the insecure demo issuer and must not be used with real value ([SECURITY-NOTICE.md](../SECURITY-NOTICE.md)). `eligibility_v3` is on `main` and in 1.3.0; it is unaudited and awaiting outside cryptographic review. The full eligibility prove → reveal → XRPL EscrowFinish path has been proven on Midnight Preview + XRPL testnet (23 Dec 2026, merged `eligibility_v3`) and, earlier, on Midnight Preprod + XRPL testnet. Addresses and explorer links are in the [README deployed-contracts table](../README.md#deployed-contracts).
 
 ## Before you use Midnight
 
@@ -22,7 +22,7 @@ All four Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited
 |---|---|---|---|
 | `LocalSimulationBackend` | No (signed attestation) | Just `npm install` | Learning the API, unit tests, offline demos |
 | `MidnightBackend` `local-circuits` | Yes (Compact circuits) | `cd midnight && npm ci` | Real circuit prove/verify on your machine |
-| `MidnightBackend` `preprod` + `submitOnChain` | Yes + on-chain callTx | Blockfrost Preprod token, proof server, funded synced wallet with DUST | Posting a new attest/prove against already-deployed Preprod contracts |
+| `MidnightBackend` `preview` + `submitOnChain` | Yes + on-chain callTx | `MIDNIGHT_NETWORK=preview` (Midnight-hosted endpoints, no token), proof server 9.0.2, funded synced wallet with DUST | Posting a new attest/prove against already-deployed Preview contracts |
 
 ## Step 1 — install and prove offline (no money, no network)
 
@@ -59,16 +59,14 @@ Then in code:
 import { MidnightBackend, proveAgeOver } from 'corvuszk';
 
 const backend = new MidnightBackend({
-  // Prefer env; never hard-code or commit Blockfrost tokens.
-  blockfrostProjectId: process.env.BLOCKFROST_MIDNIGHT_PREPROD,
-  mode: 'local-circuits',
+  mode: 'preview', // Midnight-hosted Preview endpoints; no Blockfrost token
 });
 const proof = await proveAgeOver(backend, 1990, 18, 2026, 'dev-salt');
 ```
 
-## Step 4 — on-chain Preprod submit (optional)
+## Step 4 — on-chain Preview submit (optional)
 
-See [on-chain-submit.md](on-chain-submit.md) and [proof-server.md](proof-server.md). Fresh **new** contract deploys still go through `midnight/deploy.mjs` / `ensure-pipeline.sh`, not the SDK.
+See [on-chain-submit.md](on-chain-submit.md), [proof-server.md](proof-server.md), and [networks-and-endpoints.md](networks-and-endpoints.md). Set `MIDNIGHT_NETWORK=preview`. Fresh **new** contract deploys still go through `midnight/deploy.mjs` / `ensure-pipeline.sh`, not the SDK. Blockfrost closes Midnight Preprod on 30 Dec 2026; historical Preprod receipts stay valid.
 
 ## Commitment caveat (read once)
 
@@ -76,7 +74,7 @@ See [on-chain-submit.md](on-chain-submit.md) and [proof-server.md](proof-server.
 - Compact templates use **`persistentHash`**.
 - Those commitments are **not interchangeable**. `MidnightBackend` rewrites `Proof.claim.commitment` to the Compact commitment for circuit proofs.
 
-`age_over` and `balance_above` still do not check an issuer. `npm run example:eligibility` runs a labeled mock issuer and a one-time escrow nullifier locally. It is not a regulated credential and not a Preprod deployment. The README security model states the remaining trust assumptions.
+`age_over` and `balance_above` still do not check an issuer. `npm run example:eligibility` runs a labeled mock issuer and a one-time escrow nullifier locally. It is not a regulated credential and not a live Preview deployment. The README security model states the remaining trust assumptions. This is a trusted-party release model.
 
 ## Next docs
 

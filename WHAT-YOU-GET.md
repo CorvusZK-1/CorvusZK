@@ -1,16 +1,17 @@
 # What's included (CorvusZK)
 
-Honest inventory of this toolkit as of **13 Nov 2026** (four Compact contracts live on Midnight mainnet; ledger 9 code upgrade was 11 Nov 2026; v1.0.1 packaging was 5 Nov 2026). Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet only. Apache-2.0. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation.
+Honest inventory of this toolkit as of **`corvuszk@1.3.0` (23 Dec 2026)**. Four original Compact contracts live on Midnight mainnet (13 Nov 2026). Midnight Preview is the live test network. Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet (including merged `eligibility_v3` on 23 Dec 2026) and, earlier, on Midnight Preprod + XRPL testnet. Apache-2.0. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Trusted-party release model.
 
 ## Included
 
 | Item | Notes |
 |---|---|
 | TypeScript SDK (`src/`, builds to `dist/`) | Non-custodial. Never holds funds, keys, or fulfillments. |
-| Four Compact contracts | `condition`, `balance_above`, `age_over`, and `eligibility` under `contracts/` |
-| Eligibility template | `contracts/eligibility.compact`: mock Schnorr issuer, one-time nullifier bound to XRPL owner, offer sequence, destination, and preimage commitment. Run live on Preprod ledger 9 with an XRPL testnet escrow release on 12 Nov 2026 ([receipts/ledger9-preprod-2026-11-12.md](receipts/ledger9-preprod-2026-11-12.md)); first live run on ledger 8, 6 Nov 2026 ([docs/live-run.md](docs/live-run.md)). |
+| Compact contracts | `condition`, `balance_above`, `age_over`, `eligibility`, `eligibility_v2`, and `eligibility_v3` under `contracts/` |
+| Eligibility template | `contracts/eligibility.compact`: mock Schnorr issuer, one-time nullifier bound to XRPL owner, offer sequence, destination, and preimage commitment. Historical Preprod ledger 9 run with an XRPL testnet escrow release on 12 Nov 2026 ([receipts/ledger9-preprod-2026-11-12.md](receipts/ledger9-preprod-2026-11-12.md)); first live run on ledger 8, 6 Nov 2026 ([docs/live-run.md](docs/live-run.md)). `eligibility_v3` (PR #15, 1.3.0) uses Compact stdlib JubJub Schnorr and a one-day block-time proof window; live Preview run on 23 Dec 2026 ([receipts/preview-2026-12-23-v3.md](receipts/preview-2026-12-23-v3.md)). Unaudited. |
 | Compiled circuit artifacts | `midnight/managed/` contract code, ZKIR, compiler info and the small verifier keys are in the npm package. The proving keys (about 200 MB) and `midnight/package.json` are **not**; get them from the GitHub repository (clone it, then `npm ci && (cd midnight && npm ci)`) for `npm run simulate` and real proving. |
-| Live Midnight Preprod contracts (ledger 9, deployed 11–12 Nov 2026) | Addresses and tx hashes in `midnight/deployments.preprod.json` and the links below; ledger 8 history (3 Nov) under `ledger8History` |
+| Live Midnight Preview contracts (ledger 9) | Templates deployed 2 Dec 2026 (`midnight/deployments.preview.json`, [receipts/preview-2026-12-02.md](receipts/preview-2026-12-02.md)). Merged `eligibility_v3` full flow on 23 Dec 2026 ([receipts/preview-2026-12-23-v3.md](receipts/preview-2026-12-23-v3.md)). |
+| Historical Midnight Preprod contracts (ledger 9, deployed 11–12 Nov 2026) | Addresses and tx hashes in `midnight/deployments.preprod.json` and the links below; ledger 8 history (3 Nov) under `ledger8History`. Blockfrost closes Preprod on 30 Dec 2026. |
 | Live Midnight **mainnet** contracts (13 Nov 2026) | All four contracts. Addresses and proof transactions in `midnight/deployments.mainnet.json` and the README deployed-contracts table. Unaudited. Not for real value. The mainnet `eligibility` instance is a demonstration only (mock issuer, no real XRPL escrow, no `reveal`). |
 | **On-chain submit from the SDK** | `MidnightBackend.submitOnChain` → `midnight/sdk-bridge.mjs` `submitCallTx` (bounded wallet sync; no redeploy) |
 | XRPL escrow helpers | Create crypto-condition escrow; finish only after a proof verifies |
@@ -18,11 +19,13 @@ Honest inventory of this toolkit as of **13 Nov 2026** (four Compact contracts l
 | Offline example | `examples/escrow-offline.mjs` (`npm run example:offline`) |
 | Offline demo | `npm run demo:offline` — no network, no money |
 | Optional web demo | `npm run demo` — uses free XRPL testnet faucet |
-| Midnight scripts | Deploy / attest / e2e / `submit-onchain.mjs` under `midnight/` for Preprod |
+| Midnight scripts | Deploy / attest / e2e / `submit-onchain.mjs` / `live-eligibility-v3.mjs` under `midnight/` for Preview (`MIDNIGHT_NETWORK=preview`) |
 
 ### Ledger 9 status
 
-**Live on Midnight Preprod ledger 9 since 11 Nov 2026 (about 6:47–6:55 PM PT).** Code upgraded the same day to Wallet SDK 2.0.0, Midnight.js 5.0.0, Compact 0.36.0 and proof server 9.0.0. The throwaway test wallet's free test NIGHT was re-registered for DUST, the three templates were redeployed, and one ZK proof call was submitted to each; the Preprod indexer reports all three calls as SUCCESS. On **12 Nov 2026** (2:55 AM PT) the eligibility template and the XRPL escrow release were also run live on ledger 9 ([receipts](receipts/ledger9-preprod-2026-11-12.md)). The older ledger 8 records (3–6 Nov 2026) are kept under `ledger8History` in `midnight/deployments.preprod.json`.
+**Live on Midnight Preview ledger 9.** Templates deployed 2 Dec 2026. Merged `eligibility_v3` ran prove → reveal → XRPL testnet EscrowFinish on 23 Dec 2026. Setup: `MIDNIGHT_NETWORK=preview`, Midnight-hosted endpoints, proof server 9.0.2. See [docs/networks-and-endpoints.md](docs/networks-and-endpoints.md).
+
+**Historical: Midnight Preprod ledger 9 since 11 Nov 2026 (about 6:47–6:55 PM PT).** Code upgraded the same day to Wallet SDK 2.0.0, Midnight.js 5.0.0, Compact 0.36.0 and proof server 9.0.0. The throwaway test wallet's free test NIGHT was re-registered for DUST, the three templates were redeployed, and one ZK proof call was submitted to each; the Preprod indexer reports all three calls as SUCCESS. On **12 Nov 2026** (2:55 AM PT) the eligibility template and the XRPL escrow release were also run live on ledger 9 ([receipts](receipts/ledger9-preprod-2026-11-12.md)). The older ledger 8 records (3–6 Nov 2026) are kept under `ledger8History` in `midnight/deployments.preprod.json`.
 
 **Live on Midnight mainnet since 13 Nov 2026.** All four contracts have a mainnet address and at least one proof or attest call. Unaudited. Not for real value. The mainnet `eligibility` instance did not run `reveal` and is not bound to a real XRPL escrow. Addresses: [`midnight/deployments.mainnet.json`](midnight/deployments.mainnet.json) and the README deployed-contracts table.
 
@@ -46,10 +49,10 @@ Honest inventory of this toolkit as of **13 Nov 2026** (four Compact contracts l
 
 | Item | Status |
 |---|---|
-| Midnight **mainnet** SDK `submitOnChain` | Not shipped. Contracts are deployed on mainnet (see above); the SDK `submitOnChain` path is Preprod only. Unaudited. Not for real value. |
+| Midnight **mainnet** SDK `submitOnChain` | Not shipped. Contracts are deployed on mainnet (see above); the SDK `submitOnChain` path is for test networks (Preview recommended). Mainnet release refused (`mainnet-not-supported`). Unaudited. Not for real value. |
 | Hosted proof relay / monitoring SaaS | Not built. Self-host the proof server (see `docs/proof-server.md`). |
 | Registered domain | **corvuszk.com** registered (Porkbun, paid through 5 Nov 2027). Trademark not filed. |
-| Wallet seeds, Blockfrost project IDs, or other secrets | Never ship in this package. Set `BLOCKFROST_MIDNIGHT_PREPROD` yourself. |
+| Wallet seeds, tokens, or other secrets | Never ship in this package. Preview needs no Blockfrost token. Keep wallet files gitignored. |
 | Custodial service or money movement | Deliberately out of scope. XRP stays in the payer's own XRPL escrow. |
 | Regulated KYC / XRPL Credential object | Not shipped. The eligibility example is a labeled mock. |
 | XRPL-enforced Midnight proof | Not shipped. XRPL checks the crypto-condition preimage only. |
@@ -57,7 +60,7 @@ Honest inventory of this toolkit as of **13 Nov 2026** (four Compact contracts l
 ## Two backends (know the difference)
 
 - **`LocalSimulationBackend`** — signed attestation for local/dev. **Not zero-knowledge.** Fine for learning the escrow flow.
-- **`MidnightBackend`** — real Compact circuits (`mode: 'local-circuits'` by default). `mode: 'preprod'` attaches live contract addresses. **`submitOnChain`** posts a new Preprod `callTx` against the 11 Nov ledger 9 deployments when a proof server + funded synced wallet with DUST are available (fails fast otherwise; default sync cap 90s).
+- **`MidnightBackend`** — real Compact circuits (`mode: 'local-circuits'` by default). `mode: 'preview'` attaches live Preview contract addresses. **`submitOnChain`** posts a new Preview `callTx` against the ledger 9 Preview deployments when a proof server + funded synced wallet with DUST are available (fails fast otherwise; default sync cap 90s).
 
 ## Try it in 5 minutes (no money)
 
@@ -75,10 +78,10 @@ npm test                 # unit tests + one live XRPL testnet escrow test
 cd midnight && npm ci && cd .. && npm run simulate   # real Compact circuits locally
 ```
 
-On-chain submit (needs your Blockfrost token, Docker proof server, funded Preprod wallet — see `docs/on-chain-submit.md`):
+On-chain submit (needs `MIDNIGHT_NETWORK=preview`, proof server 9.0.2, funded Preview wallet — see `docs/on-chain-submit.md`):
 
 ```bash
-cd midnight && node submit-onchain.mjs --template age_over --dry-run
+MIDNIGHT_NETWORK=preview node midnight/submit-onchain.mjs --template age_over --dry-run
 ```
 
 ## Licence
