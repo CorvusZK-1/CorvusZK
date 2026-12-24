@@ -25,13 +25,15 @@ XRPL links the two systems only through the crypto-condition. A Midnight contrac
 
 | Check | Who verifies it | Where |
 |---|---|---|
-| Mock Schnorr credential, expiry, and non-zero escrow accounts | Compact circuit `eligibility.prove` | In-circuit (written for toolchain 0.31.1, now compiled with 0.36.0). Locally this is `compact-runtime`. On Preprod, `MidnightBackend.callEligibility({ circuit: 'prove' })` asks the local proof server to prove it and the node accepts the tx only if that proof verifies. |
-| Preimage matches the commitment | Compact circuit `eligibility.reveal` | Same split: local runtime, or `callEligibility({ circuit: 'reveal' })` on Preprod. |
+| Mock Schnorr credential, expiry, and non-zero escrow accounts | Compact circuit `eligibility.prove` | In-circuit (written for toolchain 0.31.1, now compiled with 0.36.0). Locally this is `compact-runtime`. On Preview (or historical Preprod), `MidnightBackend.callEligibility({ circuit: 'prove' })` asks the local proof server to prove it and the node accepts the tx only if that proof verifies. |
+| Preimage matches the commitment | Compact circuit `eligibility.reveal` | Same split: local runtime, or `callEligibility({ circuit: 'reveal' })` on Preview. |
 | Owner, sequence, destination, condition | `fulfillmentFromRevealedLedger` | TypeScript, against the ledger object the circuit returned. |
-| Original three predicates | `MidnightBackend` via compiled circuits, or `LocalSimulationBackend` via an Ed25519 signature | Application. `submitOnChain` can also post a Preprod call for those three. |
+| Original three predicates | `MidnightBackend` via compiled circuits, or `LocalSimulationBackend` via an Ed25519 signature | Application. `submitOnChain` can also post a Preview call for those three. |
 | EscrowFinish fulfillment | XRPL | The ledger checks the preimage against the condition. It does not read Midnight. |
 
-The eligibility signature is Schnorr on Compact's embedded curve, 96-bit scalars, challenge = first 12 bytes of `persistentHash` over the credential type, subject commitment, expiry, nonce point, and issuer point. It is not an XRPL transaction signature and not an XLS-70 credential signature. **This signature is not secure:** a holder of one credential can recover the issuer key. Do not use it with real value. The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses this insecure demo issuer. See [SECURITY-NOTICE.md](../SECURITY-NOTICE.md).
+The v1/v2 eligibility signature is Schnorr on Compact's embedded curve, 96-bit scalars, challenge = first 12 bytes of `persistentHash` over the credential type, subject commitment, expiry, nonce point, and issuer point. It is not an XRPL transaction signature and not an XLS-70 credential signature. **This signature is not secure:** a holder of one credential can recover the issuer key. Do not use it with real value. The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses this insecure demo issuer. See [SECURITY-NOTICE.md](../SECURITY-NOTICE.md).
+
+`eligibility_v3` (merged on `main` in pull request #15, shipped in `corvuszk@1.3.0`) uses the Compact standard library JubJub Schnorr verifier and a one-day block-time proof window (CZ-007). It is unaudited and awaiting outside cryptographic review, including the known non-canonical `s + n` response and issuer key custody, rotation, and revocation. The SDK still refuses mainnet release (`mainnet-not-supported`). This remains a trusted-party release model.
 
 `LocalSimulationBackend` sets `zk: false`. Treat a local eligibility run the same way for evidence: the constraints ran, a zero-knowledge proof was not produced.
 
@@ -58,7 +60,7 @@ On the bound path, a party who was not given the preimage cannot build a valid f
 
 That is not XRPL-enforced proof verification. The sampler described in the table above already possesses a valid fulfillment and can submit `EscrowFinish` with no Midnight transaction. XRPL will accept a correct preimage. The XRP can still go only to the destination fixed in `EscrowCreate`, or back to the payer after `CancelAfter`.
 
-`MidnightBackend.deployEligibility`, `callEligibility`, and `readEligibilityState` are the Preprod counterparts of the original templates' deploy and `callTx` path. `npm run live:eligibility` runs EscrowCreate, deploy, prove, reveal, an indexer read, and EscrowFinish. The checked-in tests do not execute that live flow. Prerequisites are in [docs/live-eligibility.md](live-eligibility.md).
+`MidnightBackend.deployEligibility`, `callEligibility`, and `readEligibilityState` are the Preview (and historical Preprod) counterparts of the original templates' deploy and `callTx` path. `npm run live:eligibility` and `npm run live:eligibility-v3` run EscrowCreate, deploy, prove, reveal, an indexer read, and EscrowFinish. The checked-in tests do not execute that live flow. Prerequisites are in [docs/live-eligibility.md](live-eligibility.md).
 
 On the legacy path, the SDK's proof check is in the submitting application. It is not a rule of the XRPL escrow. Possession of the fulfillment is enough to finish.
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CorvusZK — Proof-gated XRPL escrow for developers</title>
-  <meta name="description" content="Non-custodial TypeScript SDK and four Compact contracts for privacy proofs that gate native XRPL escrows on Midnight + XRP Ledger. Contracts are live on Midnight mainnet (unaudited, not for real value). The full escrow-release path is proven on Preprod + XRPL testnet." />
+  <meta name="description" content="Non-custodial TypeScript SDK and Compact contracts for privacy proofs that gate native XRPL escrows on Midnight + XRP Ledger. Current release corvuszk@1.3.0. Contracts are live on Midnight mainnet (unaudited, not for real value). The full escrow-release path is proven on Midnight Preview + XRPL testnet. Trusted-party release model." />
   <meta name="theme-color" content="#0b1220" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1220'/%3E%3Cpath d='M18 40c6-14 22-22 28-10-8 2-14 8-18 18-4-4-8-6-10-8z' fill='%23c4a574'/%3E%3Ccircle cx='40' cy='22' r='3' fill='%23e8eef8'/%3E%3C/svg%3E" />
@@ -23,31 +23,33 @@
         <a href="#live">Live status</a>
         <a href="demo/">Try the demo</a>
         <a href="#start">Start</a>
+        <a href="#sponsors">Sponsors</a>
       </nav>
     </div>
   </header>
 
   <main>
     <section class="hero wrap">
-      <p class="eyebrow">Midnight + XRP Ledger · Developer toolkit</p>
+      <p class="eyebrow">Midnight + XRP Ledger · Developer toolkit · corvuszk@1.3.0</p>
       <h1>Prove a private fact.<br />Then release the escrow.</h1>
       <p class="lede">
-        CorvusZK is a non-custodial TypeScript SDK and four Compact contracts for
+        CorvusZK is a non-custodial TypeScript SDK and Compact contracts for
         <strong>proof-gated XRPL escrows</strong> — age over N, balance above X,
         “condition met,” or a one-time eligibility check — without holding anyone’s funds or keys.
+        Release uses a trusted-party model: XRPL checks the crypto-condition, not the Midnight proof.
       </p>
       <div class="cta-row">
         <a class="btn primary" href="#start">Try offline in 5 minutes</a>
         <a class="btn ghost" href="demo/">Try it in your browser</a>
         <a class="btn ghost" href="#get">See what’s included</a>
       </div>
-      <p class="fine">Four Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet. Not a bank. Not custodial.</p>
+      <p class="fine">Current release: <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.3.0</a> (23 Dec 2026). Four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (<code>mainnet-not-supported</code>). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet, including the 23 Dec 2026 <code>eligibility_v3</code> run. Earlier Preprod runs are kept as history. Not a bank. Not custodial.</p>
       <figure class="demo-video">
         <video controls playsinline preload="metadata" poster="media/corvuszk-demo-poster.jpg" width="1920" height="1080">
           <source src="media/corvuszk-demo.mp4" type="video/mp4" />
           Sorry, your browser can’t play this video. <a href="media/corvuszk-demo.mp4">Download the 72-second demo</a>.
         </video>
-        <figcaption>72-second demo: live on Midnight Preprod + XRPL testnet</figcaption>
+        <figcaption>72-second demo: historical live run on Midnight Preprod + XRPL testnet (12 Nov 2026)</figcaption>
       </figure>
     </section>
 
@@ -56,12 +58,14 @@
       <ol class="steps">
         <li><strong>Lock</strong> — the payer’s own wallet creates a normal XRPL crypto-condition escrow. XRP sits on-ledger, not with CorvusZK.</li>
         <li><strong>Prove</strong> — a Compact circuit on Midnight checks a private claim without publishing the private inputs.</li>
-        <li><strong>Release</strong> — your app finishes the escrow only after the proof verifies.</li>
+        <li><strong>Release</strong> — your app finishes the escrow only after the proof verifies. A trusted policy party holds the unlock code by default.</li>
       </ol>
       <p>
-        Four Compact contracts ship today: <code>condition</code>, <code>age_over</code>, <code>balance_above</code>,
-        and an <code>eligibility</code> contract that binds a one-time credential check to one XRPL escrow.
-        Simulation mode teaches the API offline; Midnight mode runs the real compiled circuits.
+        Compact contracts ship today: <code>condition</code>, <code>age_over</code>, <code>balance_above</code>,
+        and eligibility contracts that bind a one-time credential check to one XRPL escrow.
+        <code>eligibility_v3</code> (merged in pull request #15, shipped in 1.3.0) uses the Compact standard library
+        JubJub Schnorr verifier and a one-day block-time proof window (CZ-007). It is unaudited and awaiting outside
+        cryptographic review. Simulation mode teaches the API offline; Midnight mode runs the real compiled circuits.
       </p>
     </section>
 
@@ -87,11 +91,12 @@
         <div>
           <h3>Included</h3>
           <ul class="bullets">
-            <li>TypeScript SDK (<code>prove*</code>, escrow helpers, two backends)</li>
-            <li>Four Compact contracts + managed circuit artifacts</li>
-            <li>Live Midnight mainnet and Preprod addresses; Preprod on-chain <code>submitOnChain</code></li>
+            <li>TypeScript SDK (<code>prove*</code>, escrow helpers, two backends) — <code>corvuszk@1.3.0</code></li>
+            <li>Compact contracts + managed circuit artifacts, including <code>eligibility_v3</code></li>
+            <li>Live Midnight Preview, mainnet, and historical Preprod addresses; Preview on-chain <code>submitOnChain</code></li>
             <li>Offline demo, optional XRPL testnet demo, docs</li>
             <li>Apache-2.0 license</li>
+            <li>148/148 offline tests (<code>npm run test:offline</code>)</li>
           </ul>
         </div>
         <div>
@@ -100,6 +105,8 @@
             <li>Hosted proof relay / SaaS monitoring</li>
             <li>Custodial wallets or fund movement</li>
             <li>Issuer-signed real age/balance credentials</li>
+            <li>Outside cryptographic review of <code>eligibility_v3</code></li>
+            <li>Mainnet SDK release (refused: <code>mainnet-not-supported</code>)</li>
           </ul>
         </div>
       </div>
@@ -107,9 +114,45 @@
 
     <section id="live" class="wrap panel alt">
       <h2>Live on Midnight</h2>
+      <h3>Midnight Preview + XRPL testnet (the live test network)</h3>
+      <p>
+        Midnight Preview is the live test network for new CorvusZK runs. It uses Midnight-hosted endpoints
+        (<code>MIDNIGHT_NETWORK=preview</code>), free test tokens, and no Blockfrost token.
+        Blockfrost closes Midnight Preprod on 30 Dec 2026.
+      </p>
+      <p>
+        On <strong>2 Dec 2026</strong>, <code>condition</code>, <code>age_over</code>, and <code>balance_above</code>
+        were deployed on Preview ledger 9, each with one proof call. The same day, an earlier draft of
+        <code>eligibility_v3</code> ran the full prove → reveal → XRPL <code>EscrowFinish</code> path.
+        Those 2 Dec records are kept as history.
+        <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/receipts/preview-2026-12-02.md">Preview receipts, 2 Dec 2026</a>.
+      </p>
+      <ul class="bullets">
+        <li><code>condition</code> — <a href="https://preview.midnightexplorer.com/contracts/e16d37946b528ae072f86e36ce29363f14bce082f011529fb3c7abc2d526d587">contract</a> · <a href="https://preview.midnightexplorer.com/transactions/5d182bdcf60327ef1fb45afc15fc534d38e8d5017003a6d6089e92ff4c0123fa"><code>attest</code></a></li>
+        <li><code>age_over</code> — <a href="https://preview.midnightexplorer.com/contracts/28559ace6819adc272dd0f7a9fb7b63d17184adb700c447aec5589a1796c216a">contract</a> · <a href="https://preview.midnightexplorer.com/transactions/b5d4eb5e0f9182e4294df7a8a80c9df39ae1435e5afcc998b2b1d5d4f0c58f16"><code>prove</code></a></li>
+        <li><code>balance_above</code> — <a href="https://preview.midnightexplorer.com/contracts/d423459f3e431d515956ff95728b5b356ba309d30b187bdea36caf59ef12d403">contract</a> · <a href="https://preview.midnightexplorer.com/transactions/1e600ba72f642eb88f91c98f33e76f9575836f1932212e2e9e82eb68b1d374b2"><code>prove</code></a></li>
+        <li>2 Dec draft <code>eligibility_v3</code> — <a href="https://preview.midnightexplorer.com/contracts/21873dd75b667659f63cc23011b4dff6f2f59dc91d48ae829426941b827f6e6c">contract</a> · <a href="https://preview.midnightexplorer.com/transactions/8ceec0651d8da9e84a7de84d6c0fe893ce1c4834baaf20f24acae3aec212f9ad"><code>prove</code></a> · <a href="https://preview.midnightexplorer.com/transactions/7139bba8aff6d4ff18f8f885677f217ae667e44c30d549c455c0a5ec1797e101"><code>reveal</code></a></li>
+      </ul>
+      <p>
+        On <strong>23 Dec 2026</strong> (about 6:03–6:05 PM PT) the full eligibility flow ran again on Preview
+        with <code>eligibility_v3</code> as merged on <code>main</code> by pull request #15: XRPL testnet escrow locked,
+        contract deployed, private <code>prove</code>, then <code>reveal</code>, then XRPL <code>EscrowFinish</code>
+        (<code>tesSUCCESS</code>). Unaudited. Test networks only.
+        <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/receipts/preview-2026-12-23-v3.md">Preview v3 receipts, 23 Dec 2026</a>.
+      </p>
+      <ul class="bullets">
+        <li><code>eligibility_v3</code> — <a href="https://preview.midnightexplorer.com/contracts/91329d016a131da53e79964ea1580e79ee7a762b853af1542b0d034329b838fb">contract</a></li>
+        <li>Deploy — <a href="https://preview.midnightexplorer.com/transactions/7987ae9763b1620918b9c3582750ca87ad91b2f405191adc1ca7eedc467e897b"><code>7987ae97…897b</code></a></li>
+        <li><a href="https://preview.midnightexplorer.com/transactions/f7fae826f338d01f0a42f59400269c95712404db7dbfe90261d2bfb970c88b9c">Eligibility <code>prove</code> transaction</a></li>
+        <li><a href="https://preview.midnightexplorer.com/transactions/747f783a0e1c52e6ba611f91d0c644d8c68cb1129872ec2e58453b5a498618ff">Eligibility <code>reveal</code> transaction</a></li>
+        <li><a href="https://testnet.xrpl.org/transactions/F5B7915F382A912BB3A51B8BD522ADA506C285EBCCE015AF3EDC9ECF4AFB17D4">XRPL testnet <code>EscrowCreate</code></a></li>
+        <li><a href="https://testnet.xrpl.org/transactions/8BB56426AA37658999C44A87A6D3BECE118E6BB63D7121A8B377F74D7AC3D1BA">XRPL testnet <code>EscrowFinish</code></a></li>
+      </ul>
+
       <h3>Midnight mainnet (13 Nov 2026)</h3>
       <p>
-        All four Compact contracts are live on Midnight mainnet. Unaudited. Not for real value.
+        All four original Compact contracts are live on Midnight mainnet. Unaudited. Not for real value.
+        The SDK refuses mainnet release (<code>mainnet-not-supported</code>).
         The mainnet <code>eligibility</code> contract is a demonstration instance: mock issuer, placeholder XRPL
         accounts, no real escrow, and no <code>reveal</code> call.
         The eligibility contract already deployed on Midnight mainnet (13 Nov 2026) uses the insecure demo issuer and must not be used with real value. There is no known real-value use. <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/SECURITY-NOTICE.md">See the security notice</a>.
@@ -120,11 +163,12 @@
         <li><code>balance_above</code> — <a href="https://www.midnightexplorer.com/contracts/8e58143e993fad1400a409192199dd4eb742acfedec4f96e17199039049b05e0">contract</a> · <a href="https://www.midnightexplorer.com/transactions/44e9e0c63348d309d68d8edac164a0f9b744326ccd4e42e49c887df6585c790f"><code>prove</code></a></li>
         <li><code>eligibility</code> (demonstration instance) — <a href="https://www.midnightexplorer.com/contracts/8990d6387c095310a91d83ef47f2d3019023f6077a4f50526faf4b23aa148ad3">contract</a> · <a href="https://www.midnightexplorer.com/transactions/222476605d263d66a7856888d1cc8dcba26315d5c7677c5b73cd248fbed0a776"><code>prove</code></a></li>
       </ul>
-      <h3>Midnight Preprod + XRPL testnet (the full escrow-release path)</h3>
+
+      <h3>Midnight Preprod + XRPL testnet (history)</h3>
       <p>
-        Midnight upgraded its Preprod test network to ledger 9 on 9 Nov 2026. On <strong>11 Nov 2026</strong>,
-        CorvusZK was updated to the new Midnight software (Compact 0.36.0, Midnight.js 5.0.0, Wallet SDK 2.0.0,
-        proof server 9.0.0). The <code>condition</code>, <code>age_over</code>, and <code>balance_above</code>
+        These Preprod records are kept as history. Midnight upgraded its Preprod test network to ledger 9 on 9 Nov 2026.
+        On <strong>11 Nov 2026</strong>, CorvusZK was updated to the new Midnight software (Compact 0.36.0, Midnight.js 5.0.0,
+        Wallet SDK 2.0.0, proof server 9.0.0). The <code>condition</code>, <code>age_over</code>, and <code>balance_above</code>
         templates were redeployed, and each ran a zero-knowledge proof transaction on Preprod.
       </p>
       <ul class="bullets">
@@ -137,7 +181,7 @@
         On <strong>12 Nov 2026</strong> (2:55 AM PT) the full eligibility flow also ran live on ledger 9: 20 test XRP
         locked in an XRPL testnet escrow, the eligibility contract deployed on Preprod, a private <code>prove</code>,
         then <code>reveal</code>, then the XRPL escrow released (<code>tesSUCCESS</code>) about 88 seconds after it was locked.
-        <a href="demo/">Step through that run</a>.
+        <a href="demo/">Step through that historical run</a>.
       </p>
       <ul class="bullets">
         <li><a href="https://preprod.midnightexplorer.com/transactions/88a89d1df54979f400b991cf4b7e152dccacd18950cef3539af7d7f1611a3859">Eligibility <code>prove</code> transaction</a></li>
@@ -146,28 +190,62 @@
       </ul>
       <p class="fine">
         Unaudited. Not for real value. The full prove → reveal → XRPL <code>EscrowFinish</code> path has been proven
-        on Midnight Preprod + XRPL testnet only, using free test tokens. The eligibility issuer is a labeled mock,
-        and XRPL does not verify the Midnight proof itself (see the README security model).
+        on Midnight Preview + XRPL testnet and, earlier, on Midnight Preprod + XRPL testnet, using free test tokens.
+        This is a trusted-party release model: XRPL does not verify the Midnight proof itself
+        (see the <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/README.md#security-model">README security model</a>).
+        <code>eligibility_v3</code> is unaudited and awaiting outside cryptographic review, including the known
+        non-canonical <code>s + n</code> response and issuer key custody, rotation, and revocation.
+        The v1/v2 eligibility issuer is a labeled mock.
       </p>
     </section>
 
     <section id="start" class="wrap panel">
       <h2>Start without spending</h2>
-      <pre class="code"><code>npm install &amp;&amp; npm run build
+      <pre class="code"><code>npm install corvuszk
+# or, from a clone:
+npm install &amp;&amp; npm run build
 npm run demo:offline
-npm run example:offline</code></pre>
+npm run example:offline
+npm run test:offline</code></pre>
       <p>
         Source code (Apache-2.0):
         <a href="https://github.com/CorvusZK-1/CorvusZK">github.com/CorvusZK-1/CorvusZK</a>.
+        Current npm release: <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.3.0</a>.
       </p>
-      <p class="fine">Requires Node 22.18+ for the local Compact circuits and tests (Node 24 in CI). The SDK alone can run on Node 20+. Blockfrost tokens stay in your env — never commit them.</p>
+      <p>
+        For live Midnight proofs, use Preview: set <code>MIDNIGHT_NETWORK=preview</code>
+        (Midnight-hosted indexer and node, no Blockfrost token) and run a local proof server 9.0.2.
+        Setup matches
+        <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/networks-and-endpoints.md">docs/networks-and-endpoints.md</a>.
+        Blockfrost closes Midnight Preprod on 30 Dec 2026. Historical Preprod receipts stay valid.
+      </p>
+      <p class="fine">Requires Node 22.18+ for the local Compact circuits and tests (Node 24 in CI). The SDK alone can run on Node 20+. Keep tokens and wallet files in your env — never commit them. Unaudited. Not for real value.</p>
+    </section>
+
+    <section id="sponsors" class="wrap panel alt">
+      <h2>Sponsors &amp; Commercial / Agent Ledger Inquiries</h2>
+      <p>
+        CorvusZK is open-source developer tooling. Sponsorship helps keep Compact contracts, the TypeScript SDK,
+        and public test-network receipts maintained. Unaudited. Not for real value.
+      </p>
+      <ul class="bullets">
+        <li>Sponsorship of open-source CorvusZK development</li>
+        <li>Commercial licensing, Agent Ledger, and acquisition inquiries</li>
+      </ul>
+      <p>
+        Contact:
+        <a href="https://x.com/CoryRaven189236">@CoryRaven189236 on X</a>
+        ·
+        <a href="https://github.com/CorvusZK-1/CorvusZK">github.com/CorvusZK-1/CorvusZK</a>
+      </p>
+      <p class="fine">This is a contact note only. It is not a product listing, and it does not change the trusted-party release model or the mainnet refusal.</p>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>CorvusZK · Raven-minded privacy tooling · Apache-2.0</p>
-      <p class="fine">Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Domain: corvuszk.com</p>
+      <p>CorvusZK · Raven-minded privacy tooling · Apache-2.0 · corvuszk@1.3.0</p>
+      <p class="fine">Trusted-party release model. Unaudited. Not for real value. Mainnet release refused. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Domain: corvuszk.com</p>
     </div>
   </footer>
 </body>

@@ -1,6 +1,6 @@
 # CZ-005: replacing the demo credential signature (plan and status)
 
-**Status:** draft on this branch, rebased onto 1.2.0. Not reviewed. Test networks only. A Preview run of an earlier draft is recorded in [receipts/preview-2026-12-02.md](../receipts/preview-2026-12-02.md); that receipt is history, not a review.
+**Status:** merged on `main` by pull request #15 and shipped in `corvuszk@1.3.0`. Unaudited. Awaiting outside cryptographic review. Test networks only. The SDK still refuses mainnet release (`mainnet-not-supported`). Live Preview run of the merged contract: [receipts/preview-2026-12-23-v3.md](../receipts/preview-2026-12-23-v3.md). An earlier draft run is recorded in [receipts/preview-2026-12-02.md](../receipts/preview-2026-12-02.md); that receipt is history, not a review.
 See [SECURITY-NOTICE.md](../SECURITY-NOTICE.md) for the problem: the demo eligibility issuer's signature lets a
 holder of one credential recover the issuer key.
 
@@ -18,7 +18,7 @@ verify) and `@midnight-ntwrk/compact-runtime` (off-chain sign).
 JubJub Schnorr is implemented first because both halves come from Midnight's own libraries and it is cheaper to
 prove. Ed25519 remains the fallback if the outside review prefers it or a real issuer needs HSM keys.
 
-## What is on this branch
+## What is on `main`
 
 - `contracts/eligibility_v3.compact`: same gate as `eligibility_v2` (intent hash, credential nullifier, one
   escrow, prove then reveal). The hand-rolled signature check is replaced by
@@ -54,7 +54,7 @@ So at proof time, block time < `asOf + window` <= expiry. Tests cover the old-`a
 future `asOf`, and a credential that expires inside the window. Age (year-only) and balance encoding parts of
 CZ-007 apply to the `age_over` / `balance_above` templates and are not changed here.
 
-## Wiring (done on this branch)
+## Wiring (done on `main`)
 
 - `releaseStrict({ contractTemplate: 'eligibility_v3' })` checks the v3 artifact id and reads v3 state strictly.
   Default stays `eligibility_v2` so existing callers are unchanged.
