@@ -60,6 +60,8 @@ On the bound path, a party who was not given the preimage cannot build a valid f
 
 That is not XRPL-enforced proof verification. The sampler described in the table above already possesses a valid fulfillment and can submit `EscrowFinish` with no Midnight transaction. XRPL will accept a correct preimage. The XRP can still go only to the destination fixed in `EscrowCreate`, or back to the payer after `CancelAfter`.
 
+An optional k-of-n threshold path (`src/threshold-release.ts`) splits that preimage so no single verifier holds it. Threshold verification requires a successful Midnight eligibility proof (`proven`) and does not require `preimageRevealed`, so the preimage can stay off the public ledger while `k` verifiers release shares. If a caller separately invokes `reveal()`, the preimage becomes public on Midnight and anyone can finish the XRPL escrow, which bypasses the quorum. `releaseStrict` still requires the revealed preimage. This is still a threshold trust model: XRPL still checks only the SHA-256 preimage, and the dealer must discard the preimage after splitting. See [docs/threshold-release.md](threshold-release.md).
+
 `MidnightBackend.deployEligibility`, `callEligibility`, and `readEligibilityState` are the Preview (and historical Preprod) counterparts of the original templates' deploy and `callTx` path. `npm run live:eligibility` and `npm run live:eligibility-v3` run EscrowCreate, deploy, prove, reveal, an indexer read, and EscrowFinish. The checked-in tests do not execute that live flow. Prerequisites are in [docs/live-eligibility.md](live-eligibility.md).
 
 On the legacy path, the SDK's proof check is in the submitting application. It is not a rule of the XRPL escrow. Possession of the fulfillment is enough to finish.

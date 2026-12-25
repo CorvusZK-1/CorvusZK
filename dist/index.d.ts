@@ -172,6 +172,12 @@ export type ExpectedChainPolicy = {
     maxEvidenceAgeMs?: number;
     /** Indexer read timeout (default 20000 ms). Timeout => `unavailable`. */
     timeoutMs?: number;
+    /**
+     * Eligibility templates default to requiring `preimageRevealed`. Threshold release sets
+     * this to false so a quorum can reconstruct the preimage without publishing it on Midnight.
+     * `releaseStrict` leaves the default and still requires the revealed preimage.
+     */
+    requirePreimageRevealed?: boolean;
 };
 export type MidnightBackendOpts = {
     blockfrostProjectId?: string;
@@ -380,3 +386,5 @@ export * from './intent.js';
 export * from './registry.js';
 export * from './strict-release.js';
 export * from './crypto-condition.js';
+export * from './shamir.js';
+export * from './threshold-release.js';

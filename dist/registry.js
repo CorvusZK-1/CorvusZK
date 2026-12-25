@@ -42,6 +42,10 @@ export class MemoryPolicyRegistry {
             this.save();
         }
     }
+    /** Intent id that already consumed this credential nullifier, if any. */
+    credentialOwner(credentialNullifier) {
+        return this.data.credentials[credentialNullifier];
+    }
     /** One credential nullifier may be consumed by one intent only. Same intent again is fine. */
     claimCredential(credentialNullifier, intentId) {
         const r = this.data.intents[intentId];

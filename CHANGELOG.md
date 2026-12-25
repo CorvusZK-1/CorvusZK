@@ -2,6 +2,10 @@
 
 All dates are Pacific time. Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet and on Midnight Preview + XRPL testnet only.
 
+## Unreleased
+
+- Optional k-of-n threshold preimage release (`src/shamir.ts`, `src/threshold-release.ts`): Shamir sharing over GF(256) with no new runtime dependencies, independent verifiers, quorum reconstruction, and a condition check before EscrowFinish. Offline demo: `npm run example:threshold`. This remains a k-of-n threshold trust model. Unaudited. Testnet only. `mainnet-not-supported` stays on.
+
 ## 1.3.0 — 23 Dec 2026
 
 - `eligibility_v3` (pull request #15) is now on `main`. The demo credential signature is replaced with the Compact standard library's JubJub Schnorr verifier and compact-runtime's signer (CZ-005). v3 also ties expiry to Midnight block time through a one-day proof window (CZ-007).

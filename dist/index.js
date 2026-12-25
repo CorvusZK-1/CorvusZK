@@ -33,6 +33,17 @@ const SUCCESS_FLAGS = {
     balance_above: (l) => l.proven === true,
     eligibility: (l) => l.proven === true && l.preimageRevealed === true,
 };
+const ELIGIBILITY_PROVEN_ONLY = {
+    eligibility_v2: (l) => l.proven === true,
+    eligibility_v3: (l) => l.proven === true,
+    eligibility: (l) => l.proven === true,
+};
+function successFlag(expected) {
+    if (expected.requirePreimageRevealed === false && ELIGIBILITY_PROVEN_ONLY[expected.template]) {
+        return ELIGIBILITY_PROVEN_ONLY[expected.template];
+    }
+    return SUCCESS_FLAGS[expected.template];
+}
 function withTimeout(p, ms) {
     let t;
     return Promise.race([
@@ -474,7 +485,7 @@ export class MidnightBackend {
             if (String(chain.ledger[key]) !== String(want))
                 return out('rejected', `public-param-mismatch:${key}`);
         }
-        if (!SUCCESS_FLAGS[expected.template](chain.ledger))
+        if (!successFlag(expected)(chain.ledger))
             return out('pending', 'predicate-not-proven-on-chain');
         return {
             status: 'verified',
@@ -699,3 +710,5 @@ export * from './intent.js';
 export * from './registry.js';
 export * from './strict-release.js';
 export * from './crypto-condition.js';
+export * from './shamir.js';
+export * from './threshold-release.js';

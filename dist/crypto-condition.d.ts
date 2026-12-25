@@ -1,5 +1,7 @@
 /** Largest preimage accepted. XRPL limits a fulfillment to 256 bytes; this is a generous parser bound. */
 export declare const MAX_PREIMAGE_BYTES = 65535;
+/** PREIMAGE-SHA-256 condition (uppercase hex) for a preimage. Does not return the fulfillment. */
+export declare function conditionFromPreimage(preimage: Uint8Array): string;
 /** Condition + fulfillment (uppercase hex, the form XRPL transactions use) for a preimage. */
 export declare function preimageSha256(preimage: Uint8Array): {
     condition: string;

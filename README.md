@@ -22,10 +22,11 @@
    ```bash
    git clone https://github.com/CorvusZK-1/CorvusZK && cd CorvusZK
    npm ci && (cd midnight && npm ci)
-   npm run test:offline         # 148 offline tests: SDK units, eligibility circuit, simulator, adversarial, lifecycle
+   npm run test:offline         # 177 offline tests: SDK units, Shamir/threshold, eligibility circuit, simulator, adversarial, lifecycle
    npm run test:lifecycle       # payment lifecycle: create, fund, prove, release, refund, timeout (offline; v2 and v3)
    npm run simulate             # runs the compiled Compact circuits: pass and refuse cases
    npm run example:eligibility  # mock credential → prove → refusal before reveal → fulfillment from revealed state
+   npm run example:threshold    # 2-of-3 threshold shares; one verifier offline; offline simulated XRPL
    ```
 3. **Recompile the contracts (1 min).** With the [Compact toolchain](https://docs.midnight.network/) installed: `compact update 0.36.0 && npm run compile:check`. It compiles all six contracts (`condition`, `age_over`, `balance_above`, `eligibility`, `eligibility_v2`, `eligibility_v3`) and checks the output matches the committed `midnight/managed/` artifacts byte for byte. [CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml) does the same on every push.
 4. **Check the chain evidence.** The [deployed contracts table](#deployed-contracts) links every address and proof transaction.
@@ -42,7 +43,7 @@
 | [`midnight/sdk-bridge.mjs`](midnight/sdk-bridge.mjs), [`providers.mjs`](midnight/providers.mjs), [`wallet9.mjs`](midnight/wallet9.mjs) | Midnight.js provider stack: wallet, proof server, indexer, deploy, `callTx`, ledger reads |
 | [`midnight/live-eligibility.mjs`](midnight/live-eligibility.mjs) | The end-to-end script behind the 12 Nov run (`npm run live:eligibility`) |
 | [`midnight/live-eligibility-v3.mjs`](midnight/live-eligibility-v3.mjs) | The `eligibility_v3` live script (`npm run live:eligibility-v3`); follows `MIDNIGHT_NETWORK` |
-| [`src/`](src/) | The TypeScript SDK (`MidnightBackend`, `LocalSimulationBackend`, XRPL escrow helpers) |
+| [`src/`](src/) | The TypeScript SDK (`MidnightBackend`, `LocalSimulationBackend`, XRPL escrow helpers, optional k-of-n threshold preimage release) |
 | [`test/`](test/) | `templates.test.mjs` (contract simulator tests), `eligibility.test.mjs`, `unit.test.mjs`, `xrpl.integration.test.mjs` (live XRPL testnet), plus adversarial and lifecycle suites |
 | [`docs/demo/`](docs/demo/) | The corvuszk.com/demo page |
 
@@ -97,6 +98,8 @@ flowchart LR
 
 By default the payer-side policy party samples the preimage. It can finish without Midnight, which pays the fixed destination early, or withhold, in which case the payer is refunded after `CancelAfter`. XRPL does not read Midnight: the link is the crypto-condition. This is a trusted-party release: the payer side holds the unlock code by default, and if it is never used the deal refunds to the payer after `CancelAfter`. Details: [Security model](#security-model).
 
+An optional **k-of-n threshold release** path splits that preimage with Shamir sharing so no single verifier holds it. At least `k` verifiers must independently check that the Midnight eligibility proof succeeded (`proven`) and that the XRPL escrow matches, without requiring `reveal()` or publishing the preimage on Midnight. If a caller separately invokes `reveal()`, the preimage becomes public and the quorum is bypassed. This remains a threshold trust model. XRPL still checks only the SHA-256 preimage. See [docs/threshold-release.md](docs/threshold-release.md).
+
 ### Private vs public state (Midnight's two ledgers)
 
 Midnight splits each contract into private state, kept on the user's machine and fed to circuits as witnesses, and public ledger state on chain. Only values a circuit explicitly `disclose()`s become public.
@@ -116,7 +119,7 @@ Midnight splits each contract into private state, kept on the user's machine and
 | Compact contracts | Compile with Compact 0.36.0 (language 0.28.0, compact-runtime 0.21.0, ledger 9). CI recompiles them and checks the committed artifacts match. `eligibility_v3` is on `main` and in `corvuszk@1.3.0`. |
 | Eligibility + XRPL escrow release | **Ran live on Midnight Preview + XRPL testnet on 23 Dec 2026** with merged `eligibility_v3` (receipts above). Earlier Preview run on 2 Dec 2026 used a draft of that contract. First Preprod ledger 9 run was 12 Nov 2026; first ledger 8 run was 6 Nov 2026. Preprod receipts are history. The v1/v2 issuer is a labeled **mock**, not a regulated KYC provider and not an XRPL Credential (XLS-70) object. |
 | `condition`, `age_over`, `balance_above` | Deployed on Preview ledger 9 on 2 Dec 2026, one proof call each. Historical Preprod deploys: 11 Nov 2026, one proof call each (`age_over` proved again on 12 Nov). Deployed on Midnight mainnet on 13 Nov 2026, one proof call each. |
-| Tests | `npm run test:offline` runs **148/148** tests (SDK units, eligibility circuit, simulator tests, adversarial, payment lifecycle for v2 and v3). The live XRPL testnet escrow test runs as a separate best-effort CI job because it depends on the public faucet. CI does not run live Midnight transactions (that needs a funded wallet and a proof server). |
+| Tests | `npm run test:offline` runs **177/177** tests (SDK units, Shamir/threshold release, eligibility circuit, simulator tests, adversarial, payment lifecycle for v2 and v3). The live XRPL testnet escrow test runs as a separate best-effort CI job because it depends on the public faucet. CI does not run live Midnight transactions (that needs a funded wallet and a proof server). |
 | `MidnightBackend` (SDK) | Runs the compiled circuits locally (`local-circuits`), attaches Preview or Preprod addresses (`preview` / `preprod`), posts a `callTx` (`submitOnChain`), and deploys / calls / reads eligibility instances, including `contractVersion: 3`. |
 | `LocalSimulationBackend` | Ed25519-signed attestation for learning the API offline. **Not zero-knowledge.** |
 | Midnight mainnet | **Live for the four original contracts** on 13 Nov 2026. `condition`, `age_over`, and `balance_above` each have one proof call. Addresses and explorer links are in the table above and in [`midnight/deployments.mainnet.json`](midnight/deployments.mainnet.json). An `eligibility` instance was deployed later the same day with one `prove` call (placeholder XRPL accounts, no real escrow, no `reveal`). **That mainnet eligibility contract uses the insecure demo issuer and must not be used with real value.** See [SECURITY-NOTICE.md](SECURITY-NOTICE.md). The SDK refuses mainnet release (`mainnet-not-supported`). Unaudited. |
@@ -129,6 +132,7 @@ Short version. The full write-up, with tables for each check and replay case, is
 
 - **How the chains connect.** The XRPL escrow condition is SHA-256 of a 32-byte preimage. The eligibility contract stores a commitment to that preimage (not the preimage), plus the escrow's owner, sequence and destination. `prove()` checks the issuer's signature in-circuit and records a one-time nullifier bound to that escrow. `reveal()` only works after `prove()` and only for the committed preimage. The SDK then rebuilds the XRPL fulfillment from the revealed ledger state.
 - **What XRPL enforces.** Only the crypto-condition, the fixed destination and the time bounds. XRPL does not verify the Midnight proof. CorvusZK runs in **trusted policy party** mode: the party that sampled the preimage (by default the payer-side policy party) can finish without Midnight, which pays the fixed destination early, or withhold, in which case the payer is refunded after `CancelAfter`. It must be trusted to release only after the proof. In plain terms, this is a trusted-party release: the payer side holds the unlock code by default, and the deal refunds to the payer on timeout.
+- **Optional threshold release.** `splitPreimage` / `ThresholdVerifier` / `releaseThreshold` split the 32-byte preimage across `n` verifiers. Threshold verification gates share release on a successful Midnight proof (`proven`) without requiring the preimage to be revealed on-chain. Any `k` honest verifiers can reconstruct it after independent checks; fewer than `k` shares cannot. If `reveal()` is invoked separately, the preimage becomes public and the quorum is bypassed. The dealer must discard the preimage after splitting. `releaseStrict` still requires the revealed preimage. This is a k-of-n threshold trust model. Full write-up: [docs/threshold-release.md](docs/threshold-release.md).
 - **Replay.** A second `prove()` or `reveal()` on the same contract fails. The nullifier changes with owner, sequence, destination or preimage commitment. There is no cross-contract nullifier registry.
 - **Privacy limits.** XRPL amount, accounts and timing stay public. After `reveal()`, the preimage is public.
 - **Other limits.** The demo issuer's signature is not secure (see [SECURITY-NOTICE.md](SECURITY-NOTICE.md)). `eligibility_v3` uses the Compact standard library JubJub Schnorr verifier (CZ-005) and a one-day block-time proof window (CZ-007). It is still unaudited and awaiting outside cryptographic review, including the known non-canonical `s + n` response and issuer key custody, rotation, and revocation. Unaudited. Not for real value. The eligibility + XRPL escrow path has been proven on testnet only. Mainnet release stays refused (`mainnet-not-supported`).
@@ -137,7 +141,7 @@ Short version. The full write-up, with tables for each check and replay case, is
 
 TypeScript builders shipping small XRPL apps that need a private yes/no before releasing escrowed XRP: age-gated goods, proof-of-funds style checks, "condition met" attestations, without becoming a custodial wallet. Why Midnight: XRPL escrows have no private checks today. XRPL's own Confidential Transfers are a separate feature that does not work with escrows and was not enabled on mainnet as of 27 Nov 2026 ([xrpl.org](https://xrpl.org/), re-check before relying on it). Midnight's Compact contracts add private checks without moving the money off XRPL. To run the Midnight half, an XRPL builder must hold some NIGHT so a wallet can generate DUST, which pays Midnight fees. Per IO, Midnight mainnet is in a federated phase as of 23 Nov 2026 (re-check). Comparisons with XRPL Credentials, Xahau Hooks, Boundless Smart Escrows and other Midnight projects, plus fee notes, are in [docs/alternatives-and-costs.md](docs/alternatives-and-costs.md).
 
-Docs: [security notice](SECURITY-NOTICE.md) · [getting started](docs/getting-started.md) · [networks and endpoints](docs/networks-and-endpoints.md) · [what's included](WHAT-YOU-GET.md) · [the proof templates](docs/templates.md) · [XRPL escrow flow](docs/xrpl-escrow-flow.md) · [live eligibility run how-to](docs/live-eligibility.md) · [on-chain submit](docs/on-chain-submit.md) · [proof server](docs/proof-server.md) · [CZ-005 issuer replacement](docs/cz-005-issuer-replacement.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG](CHANGELOG.md)
+Docs: [security notice](SECURITY-NOTICE.md) · [getting started](docs/getting-started.md) · [networks and endpoints](docs/networks-and-endpoints.md) · [what's included](WHAT-YOU-GET.md) · [the proof templates](docs/templates.md) · [XRPL escrow flow](docs/xrpl-escrow-flow.md) · [threshold release](docs/threshold-release.md) · [live eligibility run how-to](docs/live-eligibility.md) · [on-chain submit](docs/on-chain-submit.md) · [proof server](docs/proof-server.md) · [CZ-005 issuer replacement](docs/cz-005-issuer-replacement.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG](CHANGELOG.md)
 
 ## Use it in your app
 
@@ -196,6 +200,8 @@ Docs for chain submit: [on-chain submit](docs/on-chain-submit.md) · [proof serv
 - `createCryptoCondition()` returns a PREIMAGE-SHA-256 `{condition, fulfillment}`.
 - `createEscrow(client, payerWallet, {destination, amountXrp, condition, cancelAfterSec})`
 - `verifyAndReleaseEscrow(client, submitter, {backend, proof, owner, offerSequence, condition, fulfillment})` verifies the proof first, then submits EscrowFinish.
+- `splitPreimage(preimage, { threshold, shares })` / `reconstructPreimage(shares, threshold)` — Shamir sharing over GF(256) for a 32-byte XRPL preimage.
+- `ThresholdVerifier` holds one share and releases it only after independent strict checks. `releaseThreshold` / `ThresholdReleaseCoordinator` collects a k-share quorum, checks the condition, then submits EscrowFinish. See [docs/threshold-release.md](docs/threshold-release.md).
 - `commit(value, salt)` creates a hiding commitment. The simulation uses SHA-256; the Compact templates use `persistentHash`. `MidnightBackend` rewrites `Proof.claim.commitment` to the Compact commitment.
 - `MidnightBackend.submitOnChain({ claim, witness, contractAddress?, syncTimeoutMs? })` submits a Preview or Preprod `callTx` and returns `{ txId, txHash, blockHeight, contractAddress, proof }`. Callers pass witnesses; the SDK persists nothing. Fails fast if the network is not configured, the proof server is down, sync fails, or DUST is missing.
 
