@@ -42,7 +42,7 @@ if (elig) {
       contractVersion: 2, intentHash: Buffer.from(k.intentHashV2(intent), 'hex'),
       issuer, credential, holderSecret, asOf, preimageCommit: elig.preimageCommit(preimage),
       escrow: { owner: OWNER, offerSequence: 17, destination: DEST },
-      reveal: true, releasePreimage: preimage,
+      reveal: false,
     });
     return { intent, run, preimage, contractAddress: crypto.randomBytes(32).toString('hex') };
   }

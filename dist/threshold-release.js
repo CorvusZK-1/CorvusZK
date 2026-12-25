@@ -2,9 +2,10 @@
  * k-of-n threshold preimage release.
  *
  * Each ThresholdVerifier holds only its own Shamir share. It releases that share only after
- * independently running the same intent, Midnight, replay and XRPL escrow checks as strict
- * release. The coordinator collects at least `threshold` verified shares, reconstructs the
- * 32-byte preimage, checks that it opens the intent condition, then submits EscrowFinish.
+ * independently checking the intent, Midnight proof (`proven`, not `preimageRevealed`),
+ * credential claim, and XRPL escrow. The coordinator collects at least `threshold` verified
+ * shares, reconstructs the 32-byte preimage, checks that it opens the intent condition, then
+ * submits EscrowFinish.
  *
  * This is a k-of-n threshold trust model. It is not a substitute for XRPL verifying a
  * Midnight proof. Unaudited. Test networks only. Mainnet stays refused (`mainnet-not-supported`).
@@ -15,33 +16,76 @@ import { conditionFromPreimage, preimageSha256 } from './crypto-condition.js';
 import { reconstructPreimage, zeroize, zeroizeShare, zeroizeShares, } from './shamir.js';
 import { TRUST_MODE, credentialAvailable, inspectStrictReleasePolicy, inspectXrplEscrow, } from './strict-release.js';
 import { RegistryConflict } from './registry.js';
+export const DEFAULT_VERIFIER_TIMEOUT_MS = 10_000;
 const MAX_SUBSET_TRIES = 256;
+const PREIMAGE_BYTES = 32;
 function copyShare(share) {
     return { x: share.x, y: Uint8Array.from(share.y) };
 }
-function combinations(items, k) {
-    const out = [];
-    const rec = (start, acc) => {
-        if (out.length >= MAX_SUBSET_TRIES)
+/** True when x is an integer 1..255 and y is a 32-byte Uint8Array. */
+export function isValidThresholdShare(share) {
+    if (!share || typeof share !== 'object')
+        return false;
+    const s = share;
+    return Number.isInteger(s.x) && s.x >= 1 && s.x <= 255 && s.y instanceof Uint8Array && s.y.length === PREIMAGE_BYTES;
+}
+/**
+ * Lazy k-subsets. Prunes prefixes that cannot reach length k. Stops after maxSubsets yields.
+ */
+export function* combinations(items, k, maxSubsets = MAX_SUBSET_TRIES) {
+    if (!Number.isInteger(k) || k < 0 || k > items.length)
+        return;
+    let yielded = 0;
+    const acc = [];
+    function* rec(start) {
+        if (yielded >= maxSubsets)
             return;
         if (acc.length === k) {
-            out.push(acc.slice());
+            yielded += 1;
+            yield acc.slice();
             return;
         }
+        const needed = k - acc.length;
+        if (items.length - start < needed)
+            return;
         for (let i = start; i < items.length; i++) {
             acc.push(items[i]);
-            rec(i + 1, acc);
+            yield* rec(i + 1);
             acc.pop();
-            if (out.length >= MAX_SUBSET_TRIES)
+            if (yielded >= maxSubsets)
                 return;
         }
+    }
+    yield* rec(0);
+}
+function withTimeout(p, ms) {
+    let timer;
+    const promise = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('verifier-timeout')), ms);
+        p.then((v) => {
+            if (timer)
+                clearTimeout(timer);
+            resolve(v);
+        }, (e) => {
+            if (timer)
+                clearTimeout(timer);
+            reject(e);
+        });
+    });
+    return {
+        promise,
+        cancel: () => {
+            if (timer)
+                clearTimeout(timer);
+        },
     };
-    rec(0, []);
-    return out;
 }
 /**
  * Independent share holder. Holds one share plus public parameters. Releases the share
- * only after the same strict policy, Midnight and XRPL checks used by `releaseStrict`.
+ * only after policy, Midnight (`proven`), credential claim, and XRPL checks.
+ *
+ * Production deployments should pin verifier-owned `backend`, `registry`, `xrpl`, `now`
+ * and `contractTemplate`. Request-supplied dependencies are a fallback for in-process tests.
  */
 export class ThresholdVerifier {
     id;
@@ -51,6 +95,11 @@ export class ThresholdVerifier {
     intentId;
     condition;
     #share;
+    #backend;
+    #registry;
+    #client;
+    #now;
+    #contractTemplate;
     constructor(o) {
         if (!o?.share || !Number.isInteger(o.share.x) || o.share.x < 1 || o.share.x > 255) {
             throw new Error('threshold-verifier: share x must be an integer 1..255');
@@ -73,32 +122,59 @@ export class ThresholdVerifier {
         this.intentId = o.intentId;
         this.condition = o.condition.toUpperCase();
         this.#share = copyShare(o.share);
+        this.#backend = o.backend;
+        this.#registry = o.registry;
+        this.#client = o.xrpl;
+        this.#now = o.now;
+        this.#contractTemplate = o.contractTemplate;
     }
     /** Drop the held share bytes. */
     wipe() {
         zeroizeShare(this.#share);
     }
     async releaseShare(req) {
+        const backend = this.#backend ?? req?.backend;
+        const registry = this.#registry ?? req?.registry;
+        const client = this.#client ?? req?.client;
+        const now = this.#now ?? req?.now;
+        const contractTemplate = this.#contractTemplate ?? req?.contractTemplate;
         if (req?.trustMode !== TRUST_MODE) {
             return { ok: false, reason: `trust-mode-required: pass trustMode '${TRUST_MODE}' (ADR-001)` };
         }
-        const gate = await inspectStrictReleasePolicy(req);
+        const gate = await inspectStrictReleasePolicy({
+            ...req,
+            backend,
+            registry,
+            now,
+            contractTemplate,
+            requirePreimageRevealed: false,
+        });
         if (!gate.ok)
             return { ok: false, reason: gate.result.reason };
         if (gate.intent.intentId !== this.intentId)
             return { ok: false, reason: 'intent-id-mismatch' };
         if (gate.intent.condition !== this.condition)
             return { ok: false, reason: 'condition-mismatch' };
+        if (gate.ledger.proven !== true)
+            return { ok: false, reason: 'midnight:predicate-not-proven-on-chain' };
         const credNull = String(gate.ledger.credentialNullifier ?? '');
-        if (!credentialAvailable(req.registry, credNull, gate.intent.intentId)) {
-            const owner = req.registry.credentialOwner(credNull);
+        if (!credentialAvailable(registry, credNull, gate.intent.intentId)) {
+            const owner = registry.credentialOwner(credNull);
             if (owner && owner !== gate.intent.intentId)
                 return { ok: false, reason: 'credential-already-used' };
             return { ok: false, reason: 'credential-nullifier-missing' };
         }
-        const xrplFail = await inspectXrplEscrow(req.client, gate.intent, gate.nowSec);
+        const xrplFail = await inspectXrplEscrow(client, gate.intent, gate.nowSec);
         if (xrplFail)
             return { ok: false, reason: xrplFail.reason };
+        try {
+            registry.claimCredential(credNull, gate.intent.intentId);
+        }
+        catch (e) {
+            if (e instanceof RegistryConflict)
+                return { ok: false, reason: e.code };
+            throw e;
+        }
         return { ok: true, share: copyShare(this.#share) };
     }
 }
@@ -116,20 +192,29 @@ function result(status, reason, extra = {}) {
 }
 /**
  * Reconstruct from collected shares and require the XRPL condition to match.
- * If more than `threshold` shares are present, try other k-subsets before refusing.
+ * Invalid shares must already have been filtered. Tries k-subsets lazily and stops on the first match.
  */
 export function reconstructAndCheckCondition(shares, threshold, expectedCondition) {
-    if (!Array.isArray(shares) || shares.length < threshold) {
+    const valid = [];
+    const seen = new Set();
+    for (const share of shares) {
+        if (!isValidThresholdShare(share) || seen.has(share.x))
+            continue;
+        seen.add(share.x);
+        valid.push(share);
+    }
+    if (valid.length < threshold) {
         return { ok: false, reason: 'quorum-not-met' };
     }
-    const subsets = shares.length === threshold ? [shares.slice()] : combinations(shares.slice(), threshold);
+    const want = expectedCondition.toUpperCase();
     let lastReason = 'condition-mismatch';
+    const subsets = valid.length === threshold ? [valid] : combinations(valid, threshold);
     for (const subset of subsets) {
         let preimage;
         try {
             preimage = reconstructPreimage(subset, threshold);
             const opened = preimageSha256(preimage);
-            if (opened.condition === expectedCondition.toUpperCase() || opened.condition === expectedCondition) {
+            if (opened.condition === want) {
                 return { ok: true, preimage, fulfillment: opened.fulfillment };
             }
             lastReason = 'condition-mismatch';
@@ -144,6 +229,57 @@ export function reconstructAndCheckCondition(shares, threshold, expectedConditio
     }
     return { ok: false, reason: lastReason };
 }
+async function collectShares(verifiers, req, threshold, expectedCondition, timeoutMs) {
+    const shares = [];
+    const seen = new Set();
+    const cancels = [];
+    let remaining = verifiers.length;
+    let finished = false;
+    return await new Promise((resolve) => {
+        const finish = (opened) => {
+            if (finished)
+                return;
+            finished = true;
+            for (const cancel of cancels)
+                cancel();
+            resolve({ shares, opened });
+        };
+        const consider = () => {
+            if (shares.length < threshold)
+                return;
+            const opened = reconstructAndCheckCondition(shares, threshold, expectedCondition);
+            if (opened.ok)
+                finish({ preimage: opened.preimage, fulfillment: opened.fulfillment });
+        };
+        for (const verifier of verifiers) {
+            const pending = Promise.resolve()
+                .then(() => verifier.releaseShare(req))
+                .catch(() => ({ ok: false, reason: 'verifier-unavailable' }));
+            const timed = withTimeout(pending, timeoutMs);
+            cancels.push(timed.cancel);
+            timed.promise
+                .then((released) => {
+                if (finished)
+                    return;
+                if (released?.ok && isValidThresholdShare(released.share) && !seen.has(released.share.x)) {
+                    seen.add(released.share.x);
+                    shares.push(copyShare(released.share));
+                    consider();
+                }
+            })
+                .catch(() => {
+                // Timeout or unexpected failure: treat as unavailable.
+            })
+                .finally(() => {
+                remaining -= 1;
+                if (!finished && remaining === 0)
+                    finish();
+            });
+        }
+        if (verifiers.length === 0)
+            finish();
+    });
+}
 export async function releaseThreshold(o) {
     const collected = [];
     let reconstructed;
@@ -153,7 +289,7 @@ export async function releaseThreshold(o) {
         if (o?.trustMode !== TRUST_MODE) {
             return result('refused', `trust-mode-required: pass trustMode '${TRUST_MODE}' (ADR-001)`);
         }
-        const gate = await inspectStrictReleasePolicy(o);
+        const gate = await inspectStrictReleasePolicy({ ...o, requirePreimageRevealed: false });
         if (!gate.ok)
             return { ...gate.result, verifiersAsked: asked, sharesCollected: 0 };
         if (!Number.isInteger(o.threshold) || o.threshold < 2) {
@@ -163,6 +299,15 @@ export async function releaseThreshold(o) {
             return result('refused', 'no-verifiers');
         }
         const { intent, ledger, nowSec } = gate;
+        if (ledger.proven !== true) {
+            return result('pending', 'midnight:predicate-not-proven-on-chain', { verifiersAsked: asked, sharesCollected: 0 });
+        }
+        const rec = o.registry.get(intent.intentId);
+        if (rec?.state === 'submitted-unknown' || rec?.state === 'submitting') {
+            const prior = await inspectXrplEscrow(o.client, intent, nowSec);
+            if (prior)
+                return { ...prior, sharesCollected: 0, verifiersAsked: asked };
+        }
         const req = {
             client: o.client,
             backend: o.backend,
@@ -173,28 +318,25 @@ export async function releaseThreshold(o) {
             now: o.now,
             contractTemplate: o.contractTemplate,
         };
-        for (const verifier of o.verifiers) {
-            if (collected.length >= o.verifiers.length)
-                break;
-            try {
-                const released = await verifier.releaseShare(req);
-                if (released?.ok && released.share)
-                    collected.push(copyShare(released.share));
-            }
-            catch {
-                // Offline or unavailable verifier: continue; quorum may still be met.
-            }
-        }
+        const timeoutMs = Number.isFinite(o.verifierTimeoutMs) && o.verifierTimeoutMs > 0
+            ? o.verifierTimeoutMs
+            : DEFAULT_VERIFIER_TIMEOUT_MS;
+        const collectedResult = await collectShares(o.verifiers, req, o.threshold, intent.condition, timeoutMs);
+        collected.push(...collectedResult.shares);
         if (collected.length < o.threshold) {
+            const xrplFail = await inspectXrplEscrow(o.client, intent, nowSec);
+            if (xrplFail?.status === 'reconcile')
+                return { ...xrplFail, sharesCollected: collected.length, verifiersAsked: asked };
             return result('refused', 'quorum-not-met', { sharesCollected: collected.length, verifiersAsked: asked });
         }
-        const opened = reconstructAndCheckCondition(collected, o.threshold, intent.condition);
+        const opened = collectedResult.opened
+            ? { ok: true, preimage: collectedResult.opened.preimage, fulfillment: collectedResult.opened.fulfillment }
+            : reconstructAndCheckCondition(collected, o.threshold, intent.condition);
         if (!opened.ok) {
             return result('refused', opened.reason, { sharesCollected: collected.length, verifiersAsked: asked });
         }
         reconstructed = opened.preimage;
         fulfillment = opened.fulfillment;
-        // Detect a reconstructed preimage that does not open the intent condition before any XRPL submit.
         if (conditionFromPreimage(reconstructed) !== intent.condition) {
             return result('refused', 'condition-mismatch', { sharesCollected: collected.length, verifiersAsked: asked });
         }

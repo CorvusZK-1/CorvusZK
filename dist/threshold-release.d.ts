@@ -29,9 +29,19 @@ export type ShareHolder = {
     readonly id: string;
     releaseShare(req: ThresholdReleaseRequest): Promise<ShareRelease>;
 };
+export declare const DEFAULT_VERIFIER_TIMEOUT_MS = 10000;
+/** True when x is an integer 1..255 and y is a 32-byte Uint8Array. */
+export declare function isValidThresholdShare(share: unknown): share is ThresholdShare;
+/**
+ * Lazy k-subsets. Prunes prefixes that cannot reach length k. Stops after maxSubsets yields.
+ */
+export declare function combinations<T>(items: readonly T[], k: number, maxSubsets?: number): Generator<T[]>;
 /**
  * Independent share holder. Holds one share plus public parameters. Releases the share
- * only after the same strict policy, Midnight and XRPL checks used by `releaseStrict`.
+ * only after policy, Midnight (`proven`), credential claim, and XRPL checks.
+ *
+ * Production deployments should pin verifier-owned `backend`, `registry`, `xrpl`, `now`
+ * and `contractTemplate`. Request-supplied dependencies are a fallback for in-process tests.
  */
 export declare class ThresholdVerifier implements ShareHolder {
     #private;
@@ -48,6 +58,11 @@ export declare class ThresholdVerifier implements ShareHolder {
         totalShares: number;
         intentId: string;
         condition: string;
+        backend?: StrictBackend;
+        registry?: MemoryPolicyRegistry;
+        xrpl?: XrplLike;
+        now?: () => number;
+        contractTemplate?: StrictTemplate;
     });
     /** Drop the held share bytes. */
     wipe(): void;
@@ -59,6 +74,8 @@ export type ThresholdCoordinatorOpts = ThresholdReleaseRequest & {
     };
     verifiers: ShareHolder[];
     threshold: number;
+    /** Per-verifier wait bound. Default 10000 ms. Timers are cleared on settlement. */
+    verifierTimeoutMs?: number;
 };
 /**
  * Query independent verifiers, reconstruct after a k-share quorum, check the XRPL condition,
@@ -69,7 +86,7 @@ export declare class ThresholdReleaseCoordinator {
 }
 /**
  * Reconstruct from collected shares and require the XRPL condition to match.
- * If more than `threshold` shares are present, try other k-subsets before refusing.
+ * Invalid shares must already have been filtered. Tries k-subsets lazily and stops on the first match.
  */
 export declare function reconstructAndCheckCondition(shares: readonly ThresholdShare[], threshold: number, expectedCondition: string): {
     ok: true;

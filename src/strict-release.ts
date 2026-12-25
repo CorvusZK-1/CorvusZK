@@ -74,6 +74,11 @@ export type StrictReleaseInspectOpts = {
   trustMode: TrustMode;
   now?: () => number;
   contractTemplate?: StrictTemplate;
+  /**
+   * Default true: eligibility verification requires `preimageRevealed`.
+   * Threshold release passes false so shares can be collected after `prove()` only.
+   */
+  requirePreimageRevealed?: boolean;
 };
 
 /**
@@ -118,6 +123,7 @@ export async function inspectStrictReleasePolicy(o: StrictReleaseInspectOpts): P
     network: intent.midnightNetwork,
     template,
     contractAddress: o.contractAddress,
+    requirePreimageRevealed: o.requirePreimageRevealed,
     publicParams: {
       intentHash: hash,
       issuerX: BigInt('0x' + intent.issuerX).toString(),

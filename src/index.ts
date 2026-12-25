@@ -174,6 +174,12 @@ export type ExpectedChainPolicy = {
   maxEvidenceAgeMs?: number;
   /** Indexer read timeout (default 20000 ms). Timeout => `unavailable`. */
   timeoutMs?: number;
+  /**
+   * Eligibility templates default to requiring `preimageRevealed`. Threshold release sets
+   * this to false so a quorum can reconstruct the preimage without publishing it on Midnight.
+   * `releaseStrict` leaves the default and still requires the revealed preimage.
+   */
+  requirePreimageRevealed?: boolean;
 };
 
 const SUCCESS_FLAGS: Record<string, (l: Record<string, unknown>) => boolean> = {
@@ -184,6 +190,19 @@ const SUCCESS_FLAGS: Record<string, (l: Record<string, unknown>) => boolean> = {
   balance_above: (l) => l.proven === true,
   eligibility: (l) => l.proven === true && l.preimageRevealed === true,
 };
+
+const ELIGIBILITY_PROVEN_ONLY: Record<string, (l: Record<string, unknown>) => boolean> = {
+  eligibility_v2: (l) => l.proven === true,
+  eligibility_v3: (l) => l.proven === true,
+  eligibility: (l) => l.proven === true,
+};
+
+function successFlag(expected: ExpectedChainPolicy): (l: Record<string, unknown>) => boolean {
+  if (expected.requirePreimageRevealed === false && ELIGIBILITY_PROVEN_ONLY[expected.template]) {
+    return ELIGIBILITY_PROVEN_ONLY[expected.template];
+  }
+  return SUCCESS_FLAGS[expected.template];
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let t: NodeJS.Timeout;
@@ -651,7 +670,7 @@ export class MidnightBackend implements ProofBackend {
     for (const [key, want] of Object.entries(expected.publicParams ?? {})) {
       if (String(chain.ledger[key]) !== String(want)) return out('rejected', `public-param-mismatch:${key}`);
     }
-    if (!SUCCESS_FLAGS[expected.template](chain.ledger)) return out('pending', 'predicate-not-proven-on-chain');
+    if (!successFlag(expected)(chain.ledger)) return out('pending', 'predicate-not-proven-on-chain');
     return {
       status: 'verified',
       reason: 'ok',

@@ -85,6 +85,7 @@ export async function inspectStrictReleasePolicy(o) {
         network: intent.midnightNetwork,
         template,
         contractAddress: o.contractAddress,
+        requirePreimageRevealed: o.requirePreimageRevealed,
         publicParams: {
             intentHash: hash,
             issuerX: BigInt('0x' + intent.issuerX).toString(),

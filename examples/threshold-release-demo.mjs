@@ -9,7 +9,8 @@
  *   node examples/threshold-release-demo.mjs --live
  *
  * Prints tx hashes and explorer links only. Never prints a preimage, fulfillment, or share bytes.
- * k-of-n threshold trust model. Unaudited. Testnet only. mainnet-not-supported stays on.
+ * The Midnight run proves eligibility and does not call reveal, so the preimage stays off the
+ * public ledger. k-of-n threshold trust model. Unaudited. Testnet only. mainnet-not-supported stays on.
  */
 import crypto from 'node:crypto';
 import * as xrpl from 'xrpl';
@@ -74,13 +75,7 @@ function fakeLedger() {
   };
 }
 
-async function main() {
-  console.log('CorvusZK threshold preimage release demo');
-  console.log(live
-    ? 'Mode: live XRPL testnet (Midnight verification is simulated locally)'
-    : 'Mode: offline simulated XRPL + simulated Midnight verification');
-  console.log('Trust model: 2-of-3 threshold. Unaudited. Not for real value. Mainnet refused.\n');
-
+async function runDemo(client) {
   const threshold = 2;
   const n = 3;
   const dealerPreimage = new Uint8Array(crypto.randomBytes(32));
@@ -92,17 +87,12 @@ async function main() {
   const asOf = BigInt(Math.floor(Date.now() / 1000));
   const credential = elig.issueMockCredential(issuer, { holderSecret, credentialType: 'kyc-pass', expiry: asOf + 86400n });
 
-  let client;
   let payer;
   let destination;
   let submitter;
   let created;
-  let disconnect = async () => {};
 
   if (live) {
-    client = new xrpl.Client(k.XRPL_TESTNET_WSS);
-    await client.connect();
-    disconnect = () => client.disconnect();
     const fw = () => client.fundWallet(null, { faucetHost: 'faucet.altnet.rippletest.net' });
     ({ wallet: payer } = await fw());
     ({ wallet: destination } = await fw());
@@ -114,7 +104,6 @@ async function main() {
     log('EscrowCreate', created.hash);
     log('Explorer', k.explorerTx(created.hash));
   } else {
-    client = fakeLedger();
     payer = xrpl.Wallet.generate();
     destination = xrpl.Wallet.generate();
     submitter = xrpl.Wallet.generate();
@@ -148,12 +137,17 @@ async function main() {
     contractVersion: 2, intentHash: Buffer.from(k.intentHashV2(intent), 'hex'),
     issuer, credential, holderSecret, asOf, preimageCommit: elig.preimageCommit(dealerPreimage),
     escrow: { owner: payer.address, offerSequence: created.offerSequence, destination: destination.address },
-    reveal: true, releasePreimage: dealerPreimage,
+    reveal: false,
   });
   dealerPreimage.fill(0);
   holderSecret.fill(0);
 
   const midnightLedger = bridge.plainLedger(run.rawLedger);
+  if (midnightLedger.preimageRevealed === true) {
+    throw new Error('demo refused: preimage was revealed on the Midnight ledger');
+  }
+  log('Midnight', 'prove only; preimage not revealed');
+
   const contractAddress = crypto.randomBytes(32).toString('hex');
   const registry = new k.MemoryPolicyRegistry();
   registry.registerIntent(intent.intentId, k.intentHashV2(intent));
@@ -198,13 +192,32 @@ async function main() {
   log('Shares collected', String(released.sharesCollected ?? 0));
 
   for (const v of verifiers) v.wipe();
-  await disconnect();
 
   if (released.status !== 'settled') {
     throw new Error('threshold demo did not settle: ' + released.reason);
   }
   console.log('\nSettled with 2-of-3 shares while one verifier was offline.');
   console.log('This remains a k-of-n threshold trust model. XRPL still checks only the SHA-256 preimage.');
+}
+
+async function main() {
+  console.log('CorvusZK threshold preimage release demo');
+  console.log(live
+    ? 'Mode: live XRPL testnet (Midnight verification is simulated locally)'
+    : 'Mode: offline simulated XRPL + simulated Midnight verification');
+  console.log('Trust model: 2-of-3 threshold. Unaudited. Not for real value. Mainnet refused.\n');
+
+  if (live) {
+    const client = new xrpl.Client(k.XRPL_TESTNET_WSS);
+    await client.connect();
+    try {
+      await runDemo(client);
+    } finally {
+      await client.disconnect();
+    }
+    return;
+  }
+  await runDemo(fakeLedger());
 }
 
 main().catch((err) => {

@@ -85,8 +85,8 @@ if (elig) {
       issuer, credential, holderSecret, asOf,
       preimageCommit: elig.preimageCommit ? elig.preimageCommit(preimage) : undefined,
       escrow: { owner: OWNER, offerSequence: seq, destination: DEST },
-      reveal: over.reveal !== false,
-      releasePreimage: over.reveal === false ? undefined : preimage,
+      reveal: over.reveal === true,
+      releasePreimage: over.reveal === true ? preimage : undefined,
     });
     const contractAddress = crypto.randomBytes(32).toString('hex');
     return { holderSecret, credential, intent, run, contractAddress, preimage, opened };
@@ -136,6 +136,7 @@ if (elig) {
       client, submitter: { address: DEST }, backend: over.backend ?? backendFor(s.run, over.midnight),
       registry, intent: over.intent ?? s.intent, contractAddress: s.contractAddress,
       trustMode: over.trustMode ?? 'trusted-policy-party', verifiers, threshold: over.threshold ?? 2,
+      verifierTimeoutMs: over.verifierTimeoutMs,
     });
     return { r, client, registry, shares, verifiers };
   }
@@ -197,9 +198,21 @@ if (elig) {
     assert.equal(client.sent.length, 1);
   });
 
+  test('threshold: succeeds after prove without requiring preimageRevealed', async () => {
+    const s = await setup({ reveal: false });
+    const ledger = bridge.plainLedger(s.run.rawLedger);
+    assert.equal(ledger.proven, true);
+    assert.notEqual(ledger.preimageRevealed, true);
+    const { r, client } = await release(s);
+    assert.equal(r.status, 'settled', r.reason);
+    assert.equal(client.sent.length, 1);
+  });
+
   test('threshold: invalid Midnight proof causes honest verifiers to refuse; nothing is submitted', async () => {
     const s = await setup({ reveal: false });
-    const { r, client } = await release(s);
+    const { r, client } = await release(s, {
+      midnight: { read: async () => ({ found: true, ledger: { ...bridge.plainLedger(s.run.rawLedger), proven: false }, artifactMatch: true }) },
+    });
     assert.notEqual(r.status, 'settled');
     assert.match(r.reason, /midnight:|pending|predicate-not-proven/);
     assert.equal(client.sent.length, 0);
@@ -238,7 +251,7 @@ if (elig) {
       issuer, credential, holderSecret, asOf,
       preimageCommit: elig.preimageCommit(preimage),
       escrow: { owner: OWNER, offerSequence: 18, destination: DEST },
-      reveal: true, releasePreimage: preimage,
+      reveal: false,
     });
     const contractAddress = crypto.randomBytes(32).toString('hex');
     registry.registerIntent(intent.intentId, k.intentHashV2(intent));
@@ -252,6 +265,152 @@ if (elig) {
     });
     assert.equal(r.status, 'refused');
     assert.match(r.reason, /credential-already-used|quorum-not-met/);
+    assert.equal(client.sent.length, 0);
+  });
+
+  test('threshold: credential claim at share release blocks a second intent with the same nullifier', async () => {
+    const registry = new k.MemoryPolicyRegistry();
+    const first = await setup({ reveal: false });
+    registry.registerIntent(first.intent.intentId, k.intentHashV2(first.intent));
+    registry.bindContract(first.intent.intentId, first.contractAddress);
+    const shares = k.splitPreimage(first.preimage, { threshold: 2, shares: 3 });
+    const v = new k.ThresholdVerifier({
+      share: shares[0], threshold: 2, totalShares: 3,
+      intentId: first.intent.intentId, condition: first.intent.condition,
+    });
+    const released = await v.releaseShare({
+      client: fakeXrpl(first.intent), backend: backendFor(first.run), registry,
+      intent: first.intent, contractAddress: first.contractAddress, trustMode: 'trusted-policy-party',
+    });
+    assert.equal(released.ok, true);
+
+    const preimage = new Uint8Array(crypto.randomBytes(32));
+    const opened = k.preimageSha256(preimage);
+    const intent = {
+      ...first.intent,
+      condition: opened.condition,
+      offerSequence: 18,
+      intentId: 'intent-' + crypto.randomUUID(),
+    };
+    const run = await elig.runEligibility({
+      contractVersion: 2, intentHash: Buffer.from(k.intentHashV2(intent), 'hex'),
+      issuer, credential: first.credential, holderSecret: first.holderSecret, asOf,
+      preimageCommit: elig.preimageCommit(preimage),
+      escrow: { owner: OWNER, offerSequence: 18, destination: DEST },
+      reveal: false,
+    });
+    const contractAddress = crypto.randomBytes(32).toString('hex');
+    registry.registerIntent(intent.intentId, k.intentHashV2(intent));
+    registry.bindContract(intent.intentId, contractAddress);
+    const shares2 = k.splitPreimage(preimage, { threshold: 2, shares: 3 });
+    const v2 = new k.ThresholdVerifier({
+      share: shares2[0], threshold: 2, totalShares: 3,
+      intentId: intent.intentId, condition: intent.condition,
+    });
+    const refused = await v2.releaseShare({
+      client: fakeXrpl(intent), backend: backendFor(run), registry,
+      intent, contractAddress, trustMode: 'trusted-policy-party',
+    });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.reason, 'credential-already-used');
+    v.wipe();
+    v2.wipe();
+  });
+
+  test('threshold: invalid shares returned first do not burn the subset budget', async () => {
+    const s = await setup({ reveal: false });
+    const shares = k.splitPreimage(s.preimage, { threshold: 2, shares: 3 });
+    const honest = makeVerifiers(shares, s.intent, 2);
+    const verifiers = [
+      { id: 'bad-x', releaseShare: async () => ({ ok: true, share: { x: 0, y: new Uint8Array(32) } }) },
+      { id: 'bad-len', releaseShare: async () => ({ ok: true, share: { x: 9, y: new Uint8Array(8) } }) },
+      honest[0],
+      honest[1],
+    ];
+    const { r, client } = await release(s, { shares, verifiers });
+    assert.equal(r.status, 'settled', r.reason);
+    assert.equal(client.sent.length, 1);
+  });
+
+  test('threshold: 19-of-20 subset search finishes quickly', async () => {
+    const preimage = crypto.randomBytes(32);
+    const shares = k.splitPreimage(preimage, { threshold: 19, shares: 20 });
+    shares[0].y[0] ^= 0xff;
+    const t0 = Date.now();
+    const opened = k.reconstructAndCheckCondition(shares, 19, k.conditionFromPreimage(preimage));
+    const elapsed = Date.now() - t0;
+    assert.equal(opened.ok, true);
+    assert.ok(elapsed < 1000, `subset search took ${elapsed}ms`);
+    if (opened.ok) opened.preimage.fill(0);
+    k.zeroizeShares(shares);
+  });
+
+  test('threshold: a hung verifier does not block a valid quorum', async () => {
+    const s = await setup({ reveal: false });
+    const shares = k.splitPreimage(s.preimage, { threshold: 2, shares: 3 });
+    const honest = makeVerifiers(shares, s.intent, 2);
+    const verifiers = [
+      honest[0],
+      honest[1],
+      { id: 'hung', releaseShare: () => new Promise(() => {}) },
+    ];
+    const t0 = Date.now();
+    const { r, client } = await release(s, { shares, verifiers, verifierTimeoutMs: 80 });
+    assert.equal(r.status, 'settled', r.reason);
+    assert.ok(Date.now() - t0 < 2000);
+    assert.equal(client.sent.length, 1);
+  });
+
+  test('threshold: all hung verifiers time out instead of blocking forever', async () => {
+    const s = await setup({ reveal: false });
+    const verifiers = [0, 1, 2].map((i) => ({ id: `hung-${i}`, releaseShare: () => new Promise(() => {}) }));
+    const t0 = Date.now();
+    const { r, client } = await release(s, { verifiers, verifierTimeoutMs: 50 });
+    assert.equal(r.status, 'refused');
+    assert.equal(r.reason, 'quorum-not-met');
+    assert.ok(Date.now() - t0 < 2000);
+    assert.equal(client.sent.length, 0);
+  });
+
+  test('threshold: verifier-owned backend overrides a coordinator-supplied backend', async () => {
+    const s = await setup({ reveal: false });
+    const shares = k.splitPreimage(s.preimage, { threshold: 2, shares: 3 });
+    const good = backendFor(s.run);
+    const bad = backendFor(s.run, { read: async () => ({ found: true, ledger: { proven: false }, artifactMatch: true }) });
+    const registry = new k.MemoryPolicyRegistry();
+    registry.registerIntent(s.intent.intentId, k.intentHashV2(s.intent));
+    registry.bindContract(s.intent.intentId, s.contractAddress);
+    const client = fakeXrpl(s.intent);
+    const verifiers = shares.map((share) => new k.ThresholdVerifier({
+      share, threshold: 2, totalShares: 3, intentId: s.intent.intentId, condition: s.intent.condition,
+      backend: good, registry, xrpl: client,
+    }));
+    const released = await verifiers[0].releaseShare({
+      client: fakeXrpl(s.intent), backend: bad, registry, intent: s.intent,
+      contractAddress: s.contractAddress, trustMode: 'trusted-policy-party',
+    });
+    assert.equal(released.ok, true);
+    const unpinned = new k.ThresholdVerifier({
+      share: shares[1], threshold: 2, totalShares: 3, intentId: s.intent.intentId, condition: s.intent.condition,
+    });
+    const fallback = await unpinned.releaseShare({
+      client: fakeXrpl(s.intent), backend: bad, registry, intent: s.intent,
+      contractAddress: s.contractAddress, trustMode: 'trusted-policy-party',
+    });
+    assert.equal(fallback.ok, false);
+    for (const v of verifiers) v.wipe();
+    unpinned.wipe();
+  });
+
+  test('threshold: retry after submitted-unknown with a consumed escrow returns reconcile', async () => {
+    const s = await setup({ reveal: false });
+    const registry = new k.MemoryPolicyRegistry();
+    registry.registerIntent(s.intent.intentId, k.intentHashV2(s.intent));
+    registry.bindContract(s.intent.intentId, s.contractAddress);
+    registry.setState(s.intent.intentId, 'submitted-unknown');
+    const { r, client } = await release(s, { registry, skipRegister: true, xrpl: { notFound: true } });
+    assert.equal(r.status, 'reconcile');
+    assert.match(r.reason, /escrow-not-found/);
     assert.equal(client.sent.length, 0);
   });
 }

@@ -44,6 +44,11 @@ export type StrictReleaseInspectOpts = {
     trustMode: TrustMode;
     now?: () => number;
     contractTemplate?: StrictTemplate;
+    /**
+     * Default true: eligibility verification requires `preimageRevealed`.
+     * Threshold release passes false so shares can be collected after `prove()` only.
+     */
+    requirePreimageRevealed?: boolean;
 };
 /**
  * Intent, registry, mainnet refusal, artifact id and strict Midnight verification.
