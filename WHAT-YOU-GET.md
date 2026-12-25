@@ -15,7 +15,7 @@ Honest inventory of this toolkit as of **`corvuszk@1.3.0` (23 Dec 2026)**. Four 
 | Live Midnight **mainnet** contracts (13 Nov 2026) | All four contracts. Addresses and proof transactions in `midnight/deployments.mainnet.json` and the README deployed-contracts table. Unaudited. Not for real value. The mainnet `eligibility` instance is a demonstration only (mock issuer, no real XRPL escrow, no `reveal`). |
 | **On-chain submit from the SDK** | `MidnightBackend.submitOnChain` → `midnight/sdk-bridge.mjs` `submitCallTx` (bounded wallet sync; no redeploy) |
 | XRPL escrow helpers | Create crypto-condition escrow; finish only after a proof verifies |
-| Docs | `docs/getting-started.md`, `docs/templates.md`, `docs/xrpl-escrow-flow.md`, `docs/on-chain-submit.md`, `docs/proof-server.md`, `SECURITY.md`, this file, `README.md` |
+| Docs | `docs/getting-started.md`, `docs/templates.md`, `docs/xrpl-escrow-flow.md`, `docs/threshold-release.md`, `docs/on-chain-submit.md`, `docs/proof-server.md`, `SECURITY.md`, this file, `README.md` |
 | Offline example | `examples/escrow-offline.mjs` (`npm run example:offline`) |
 | Offline demo | `npm run demo:offline` — no network, no money |
 | Optional web demo | `npm run demo` — uses free XRPL testnet faucet |

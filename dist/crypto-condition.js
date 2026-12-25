@@ -65,6 +65,10 @@ function toBuf(x, what) {
     }
     return Buffer.from(x);
 }
+/** PREIMAGE-SHA-256 condition (uppercase hex) for a preimage. Does not return the fulfillment. */
+export function conditionFromPreimage(preimage) {
+    return preimageSha256(preimage).condition;
+}
 /** Condition + fulfillment (uppercase hex, the form XRPL transactions use) for a preimage. */
 export function preimageSha256(preimage) {
     const p = Buffer.from(preimage);

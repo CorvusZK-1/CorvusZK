@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // Wording guards from the 27 Nov 2026 review: no overclaims in public docs.
-const files = ['README.md', 'WHAT-YOU-GET.md', 'docs/getting-started.md', 'docs/xrpl-escrow-flow.md', 'docs/security-model.md', 'docs/templates.md'];
+const files = ['README.md', 'WHAT-YOU-GET.md', 'docs/getting-started.md', 'docs/xrpl-escrow-flow.md', 'docs/security-model.md', 'docs/templates.md', 'docs/threshold-release.md'];
 const text = Object.fromEntries(files.map((f) => [f, fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')]));
 
 test('docs never claim "trustless" except to deny it', () => {

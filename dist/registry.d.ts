@@ -23,6 +23,8 @@ export declare class MemoryPolicyRegistry {
     /** Idempotent for the same hash; refuses a different intent under the same id. */
     registerIntent(intentId: string, intentHash: string): void;
     bindContract(intentId: string, contractAddress: string): void;
+    /** Intent id that already consumed this credential nullifier, if any. */
+    credentialOwner(credentialNullifier: string): string | undefined;
     /** One credential nullifier may be consumed by one intent only. Same intent again is fine. */
     claimCredential(credentialNullifier: string, intentId: string): void;
     setState(intentId: string, state: IntentState, extra?: {

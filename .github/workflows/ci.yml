@@ -62,6 +62,7 @@ jobs:
           npm run demo:offline
           npm run example:offline
           npm run example:eligibility
+          npm run example:threshold
 
   xrpl-testnet:
     name: Live XRPL testnet escrow (best effort)

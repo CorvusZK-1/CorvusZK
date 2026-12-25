@@ -12,6 +12,9 @@
  *    condition, time bounds, destination tag) and is inside its finish window.
  * Retries are idempotent: a settled intent is never submitted again. XRPL consumes an escrow
  * once, so a duplicate EscrowFinish cannot pay twice; an unknown outcome returns `reconcile`.
+ *
+ * `inspectStrictReleasePolicy` and `inspectXrplEscrow` are the same checks, exported so a
+ * threshold verifier can run them independently before releasing its share.
  */
 import { preimageSha256 } from './crypto-condition.js';
 import * as xrpl from 'xrpl';
@@ -31,14 +34,18 @@ const pad32Hex = (s) => {
     Buffer.from(s, 'utf8').copy(b);
     return b.toString('hex');
 };
-export async function releaseStrict(o) {
-    const res = (status, reason, txHash) => ({ status, reason, ...(txHash ? { txHash } : {}) });
+const res = (status, reason, txHash) => ({ status, reason, ...(txHash ? { txHash } : {}) });
+/**
+ * Intent, registry, mainnet refusal, artifact id and strict Midnight verification.
+ * Does not read a preimage, claim a credential, or touch XRPL.
+ */
+export async function inspectStrictReleasePolicy(o) {
     const nowSec = Math.floor((o.now ? o.now() : Date.now()) / 1000);
     if (o?.trustMode !== TRUST_MODE)
-        return res('refused', `trust-mode-required: pass trustMode '${TRUST_MODE}' (ADR-001)`);
+        return { ok: false, result: res('refused', `trust-mode-required: pass trustMode '${TRUST_MODE}' (ADR-001)`) };
     const template = o.contractTemplate ?? 'eligibility_v2';
     if (!STRICT_TEMPLATES.includes(template))
-        return res('refused', `unknown-contract-template: ${String(template)}`);
+        return { ok: false, result: res('refused', `unknown-contract-template: ${String(template)}`) };
     let intent;
     let hash;
     try {
@@ -46,36 +53,34 @@ export async function releaseStrict(o) {
         hash = intentHashV2(intent);
     }
     catch (e) {
-        return res('refused', 'malformed-intent: ' + e.message);
+        return { ok: false, result: res('refused', 'malformed-intent: ' + e.message) };
     }
     // Mainnet stays refused: the demo issuer is insecure (CZ-005), and eligibility_v3 is unreviewed (ADR-004).
     if (intent.environment === 'mainnet' || intent.midnightNetwork === 'mainnet') {
-        return res('refused', 'mainnet-not-supported: test networks only until the credential signature is replaced (CZ-005, ADR-004)');
+        return { ok: false, result: res('refused', 'mainnet-not-supported: test networks only until the credential signature is replaced (CZ-005, ADR-004)') };
     }
     const rec = o.registry.get(intent.intentId);
     if (!rec)
-        return res('refused', 'intent-not-registered');
+        return { ok: false, result: res('refused', 'intent-not-registered') };
     if (rec.intentHash !== hash)
-        return res('refused', 'intent-hash-conflict');
+        return { ok: false, result: res('refused', 'intent-hash-conflict') };
     if (rec.contractAddress !== o.contractAddress)
-        return res('refused', 'contract-not-bound-to-intent');
+        return { ok: false, result: res('refused', 'contract-not-bound-to-intent') };
     if (rec.state === 'settled')
-        return res('already-settled', 'idempotent-retry', rec.txHash);
+        return { ok: false, result: res('already-settled', 'idempotent-retry', rec.txHash) };
     if (nowSec > intent.expiresAt)
-        return res('expired', 'intent-expired');
-    // Artifact identity named by the intent must be the circuits this verifier ships.
+        return { ok: false, result: res('expired', 'intent-expired') };
     if (!o.backend.circuitArtifactId)
-        return res('unavailable', 'artifact-id-unavailable');
+        return { ok: false, result: res('unavailable', 'artifact-id-unavailable') };
     let localArtifact;
     try {
         localArtifact = await o.backend.circuitArtifactId(template);
     }
     catch {
-        return res('unavailable', 'artifact-id-unavailable');
+        return { ok: false, result: res('unavailable', 'artifact-id-unavailable') };
     }
     if (localArtifact !== intent.circuitArtifactId)
-        return res('refused', 'circuit-artifact-mismatch');
-    // Midnight: strict, typed verification against the intent (CZ-002/003).
+        return { ok: false, result: res('refused', 'circuit-artifact-mismatch') };
     const outcome = await o.backend.verifyStrict(null, {
         network: intent.midnightNetwork,
         template,
@@ -93,34 +98,16 @@ export async function releaseStrict(o) {
     });
     if (outcome.status !== 'verified' || !outcome.evidence) {
         const map = { rejected: 'refused', unavailable: 'unavailable', pending: 'pending', expired: 'expired' };
-        return res(map[outcome.status] ?? 'refused', 'midnight:' + outcome.reason);
+        return { ok: false, result: res(map[outcome.status] ?? 'refused', 'midnight:' + outcome.reason) };
     }
-    const ledger = outcome.evidence.ledger;
-    // The revealed preimage must open exactly this intent's condition.
-    const pre = String(ledger.revealedPreimage ?? '');
-    if (!/^[0-9a-f]{64}$/.test(pre))
-        return res('refused', 'no-revealed-preimage');
-    const opened = preimageSha256(Buffer.from(pre, 'hex'));
-    if (opened.condition !== intent.condition)
-        return res('refused', 'revealed-preimage-does-not-open-condition');
-    const fulfillment = opened.fulfillment;
-    // One credential, one intent (CZ-008).
-    const credNull = String(ledger.credentialNullifier ?? '');
-    if (!/^[0-9a-f]{64}$/.test(credNull) || /^0+$/.test(credNull))
-        return res('refused', 'credential-nullifier-missing');
-    try {
-        o.registry.claimCredential(credNull, intent.intentId);
-    }
-    catch (e) {
-        if (e instanceof RegistryConflict)
-            return res('refused', e.code);
-        throw e;
-    }
-    // XRPL: validated escrow object must match the intent.
+    return { ok: true, intent, hash, ledger: outcome.evidence.ledger, nowSec, template };
+}
+/** Validated XRPL escrow must match the intent and sit inside its finish window. Null means ok. */
+export async function inspectXrplEscrow(client, intent, nowSec) {
     let networkId;
     let node;
     try {
-        const info = await o.client.request({ command: 'server_info' });
+        const info = await client.request({ command: 'server_info' });
         networkId = Number(info?.result?.info?.network_id ?? 0);
     }
     catch {
@@ -129,7 +116,7 @@ export async function releaseStrict(o) {
     if (networkId !== intent.xrplNetworkId)
         return res('refused', 'xrpl-network-mismatch');
     try {
-        const le = await o.client.request({ command: 'ledger_entry', escrow: { owner: intent.owner, seq: intent.offerSequence }, ledger_index: 'validated' });
+        const le = await client.request({ command: 'ledger_entry', escrow: { owner: intent.owner, seq: intent.offerSequence }, ledger_index: 'validated' });
         node = le?.result?.node;
         if (!node || le?.result?.validated === false)
             return res('reconcile', 'escrow-not-validated');
@@ -159,6 +146,43 @@ export async function releaseStrict(o) {
         return res('refused', 'cancel-window-open: escrow can no longer be finished; use EscrowCancel to refund the owner');
     if (intent.finishAfter !== null && rippleNow <= intent.finishAfter)
         return res('pending', 'finish-after-not-reached');
+    return null;
+}
+/** True when the ledger nullifier is well-formed and not already bound to a different intent. */
+export function credentialAvailable(registry, credentialNullifier, intentId) {
+    if (!/^[0-9a-f]{64}$/.test(credentialNullifier) || /^0+$/.test(credentialNullifier))
+        return false;
+    const owner = registry.credentialOwner(credentialNullifier);
+    return !owner || owner === intentId;
+}
+export async function releaseStrict(o) {
+    const gate = await inspectStrictReleasePolicy(o);
+    if (!gate.ok)
+        return gate.result;
+    const { intent, ledger, nowSec } = gate;
+    // The revealed preimage must open exactly this intent's condition.
+    const pre = String(ledger.revealedPreimage ?? '');
+    if (!/^[0-9a-f]{64}$/.test(pre))
+        return res('refused', 'no-revealed-preimage');
+    const opened = preimageSha256(Buffer.from(pre, 'hex'));
+    if (opened.condition !== intent.condition)
+        return res('refused', 'revealed-preimage-does-not-open-condition');
+    const fulfillment = opened.fulfillment;
+    // One credential, one intent (CZ-008).
+    const credNull = String(ledger.credentialNullifier ?? '');
+    if (!/^[0-9a-f]{64}$/.test(credNull) || /^0+$/.test(credNull))
+        return res('refused', 'credential-nullifier-missing');
+    try {
+        o.registry.claimCredential(credNull, intent.intentId);
+    }
+    catch (e) {
+        if (e instanceof RegistryConflict)
+            return res('refused', e.code);
+        throw e;
+    }
+    const xrplFail = await inspectXrplEscrow(o.client, intent, nowSec);
+    if (xrplFail)
+        return xrplFail;
     o.registry.setState(intent.intentId, 'submitting');
     let r;
     try {
