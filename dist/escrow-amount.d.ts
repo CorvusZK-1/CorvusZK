@@ -48,11 +48,17 @@ export type AccountInfoClient = {
 export declare function normalizeDrops(v: unknown): string;
 /**
  * Normalize an XRPL currency code to the form used in Amount objects.
- * Accepts a 3-character code, a 40-hex code, or a 1–20 character ASCII ticker
- * (for example RLUSD), which is encoded as 160-bit hex.
+ * 3-character codes keep their exact case (`usd` and `USD` are different assets).
+ * Standard-code 40-hex encodings canonicalize to that 3-character code.
+ * Non-standard 40-hex currencies (for example RLUSD) stay uppercase 40-hex.
+ * A 1–20 character ASCII ticker other than a 3-character code is encoded as 160-bit hex.
  */
 export declare function normalizeCurrency(v: unknown): string;
-/** Positive IOU value: no sign, no exponent, no leading zeros except 0.fraction. */
+/**
+ * Positive IOU value in rippled's canonical decimal string form:
+ * strip trailing fractional zeros and a trailing decimal point
+ * (`25.0` -> `25`, `25.10` -> `25.1`, `0.500` -> `0.5`).
+ */
 export declare function normalizeIouValue(v: unknown): string;
 /** Positive MPT integer amount, at most 0x7FFFFFFFFFFFFFFF. */
 export declare function normalizeMptValue(v: unknown): string;

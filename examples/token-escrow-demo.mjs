@@ -76,6 +76,7 @@ async function offline() {
     elig = await import('../midnight/eligibility.mjs');
     bridge = await import('../midnight/sdk-bridge.mjs');
   } catch (err) {
+    if (process.env.CORVUSZK_REQUIRE_MIDNIGHT) throw err;
     console.log('\nMidnight runtime not installed; skipped circuit verification.');
     console.log('Install with: (cd midnight && npm ci)');
     console.log(err.message);

@@ -33,33 +33,70 @@ export function normalizeDrops(v) {
     }
     return v;
 }
+/** XRPL standard currency characters: 3 bytes, case-sensitive, not XRP. */
+const STANDARD_CURRENCY = /^[A-Za-z0-9?!@#$%^&*<>(){}[\]|]{3}$/;
+function isStandardCurrency(code) {
+    return STANDARD_CURRENCY.test(code) && code.toUpperCase() !== 'XRP';
+}
+/**
+ * Decode a 40-hex currency that is the standard encoding of a 3-character code:
+ * 12 zero bytes, then the 3 ASCII bytes, then 5 zero bytes.
+ * Returns the 3-character code with its original case, or null if non-standard.
+ */
+function decodeStandardCurrencyHex(hex) {
+    const h = hex.toUpperCase();
+    if (!/^0{24}[0-9A-F]{6}0{10}$/.test(h))
+        return null;
+    const code = Buffer.from(h.slice(24, 30), 'hex').toString('latin1');
+    return isStandardCurrency(code) ? code : null;
+}
 /**
  * Normalize an XRPL currency code to the form used in Amount objects.
- * Accepts a 3-character code, a 40-hex code, or a 1–20 character ASCII ticker
- * (for example RLUSD), which is encoded as 160-bit hex.
+ * 3-character codes keep their exact case (`usd` and `USD` are different assets).
+ * Standard-code 40-hex encodings canonicalize to that 3-character code.
+ * Non-standard 40-hex currencies (for example RLUSD) stay uppercase 40-hex.
+ * A 1–20 character ASCII ticker other than a 3-character code is encoded as 160-bit hex.
  */
 export function normalizeCurrency(v) {
     if (typeof v !== 'string' || v.length === 0)
         fail('IOU currency is required');
-    if (v.toUpperCase() === 'XRP')
-        fail('IOU currency cannot be XRP');
-    if (/^[A-Za-z0-9]{3}$/.test(v))
-        return v.toUpperCase();
-    if (/^[0-9A-Fa-f]{40}$/.test(v))
-        return v.toUpperCase();
-    if (/^[A-Za-z0-9]{1,20}$/.test(v) && v.length !== 3) {
+    if (v.length === 3) {
+        if (v.toUpperCase() === 'XRP')
+            fail('IOU currency cannot be XRP');
+        if (!isStandardCurrency(v))
+            fail('IOU currency must be a 3-character XRPL currency code');
+        return v;
+    }
+    if (/^[0-9A-Fa-f]{40}$/.test(v)) {
+        const standard = decodeStandardCurrencyHex(v);
+        if (standard)
+            return standard;
+        const hex = v.toUpperCase();
+        // Standard encoding of XRP is not a valid IOU currency.
+        if (hex === '0000000000000000000000005852500000000000')
+            fail('IOU currency cannot be XRP');
+        return hex;
+    }
+    if (/^[A-Za-z0-9]{1,20}$/.test(v)) {
         return Buffer.from(v, 'ascii').toString('hex').toUpperCase().padEnd(40, '0');
     }
     fail('IOU currency must be a 3-character code, 40 hex characters, or a 1-20 character ticker');
 }
-/** Positive IOU value: no sign, no exponent, no leading zeros except 0.fraction. */
+/**
+ * Positive IOU value in rippled's canonical decimal string form:
+ * strip trailing fractional zeros and a trailing decimal point
+ * (`25.0` -> `25`, `25.10` -> `25.1`, `0.500` -> `0.5`).
+ */
 export function normalizeIouValue(v) {
     if (typeof v !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(v)) {
         fail('IOU value must be a canonical positive decimal string');
     }
-    if (v === '0' || /^0\.0+$/.test(v))
+    let out = v;
+    if (out.includes('.'))
+        out = out.replace(/0+$/, '').replace(/\.$/, '');
+    if (out === '0' || out === '')
         fail('IOU value must be positive');
-    return v;
+    return out;
 }
 /** Positive MPT integer amount, at most 0x7FFFFFFFFFFFFFFF. */
 export function normalizeMptValue(v) {

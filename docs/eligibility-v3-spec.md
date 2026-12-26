@@ -38,7 +38,7 @@ Intent binding is **not** hashed in-circuit beyond storing `intentHash`. IntentV
 
 `credentialNullifier` hashes the holder secret with credential type and issuer point. The TypeScript policy registry (`src/registry.ts`) refuses a second intent that presents the same credential nullifier. There is still **no** global cross-contract nullifier set on Midnight: a second deployment starts with `proven = false`. Uniqueness across escrows is the registry plus XRPL consuming an escrow once, not an on-chain set.
 
-One credential cannot prove twice on the same instance. Replaying the same credential on another instance is a policy-registry concern. Replaying a fulfillment against another XRPL escrow fails the condition check.
+One credential cannot prove twice on the same instance. Replaying the same credential on another instance is a policy-registry concern. `preimageSha256` derives the XRPL `Condition` only from the preimage, so the same fulfillment opens every escrow that reused that condition. A fulfillment fails on another XRPL escrow only when that other escrow has a different `Condition`. Each escrow needs a fresh preimage. Registry checks and escrow identity (owner, sequence, destination) do not make a fulfillment escrow-specific on XRPL.
 
 ## Non-canonical `s + n` JubJub Schnorr response
 
@@ -53,6 +53,8 @@ This does **not** allow nullifier grinding or credential forgery here: both null
 **k-of-n threshold release.** The dealer Shamir-splits the 32-byte preimage. Each verifier releases a share only after independent checks. `k` shares reconstruct the preimage. Fewer than `k` shares do not. If the dealer keeps the preimage, that dealer can still finish alone. If `k` verifiers collude, they can finish.
 
 **`allowReveal: false`.** `reveal()` cannot publish the preimage, which closes the 1.4.0 bypass where a separate on-chain `reveal()` made the quorum unnecessary. TypeScript `requireThresholdOnly: true` refuses share release unless the ledger shows `allowReveal === false` and `preimageRevealed === false`. Contracts deployed before this constructor argument have no `allowReveal` field and fail that check.
+
+Adding immutable `allowReveal` changes the compiled `eligibility_v3` reveal verifier key and therefore the template artifact ID. `eligibility_v3` is unaudited and testnet-only; this package does not ship the 1.4.0 prover/verifier keys. A pending testnet intent registered under 1.4.x must settle on 1.4.x or be redeployed under 1.5.0. `requireThresholdOnly: true` refuses those legacy contracts regardless.
 
 **XRPL.** `EscrowFinish` checks the PREIMAGE-SHA-256 fulfillment, destination, and time bounds. It does not read Midnight, the credential, or the nullifier. TokenEscrow (XLS-85) uses the same condition type for IOU and MPT amounts.
 

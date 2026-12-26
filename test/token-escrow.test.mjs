@@ -44,10 +44,39 @@ test('EscrowAmount: XRP, IOU and MPT normalize; malformed amounts are rejected',
   assert.deepEqual(k.fromXrplAmount('12'), { asset: 'XRP', drops: '12' });
   assert.equal(k.escrowAmountsEqual('12', { asset: 'XRP', drops: '12' }), true);
 
+  assert.equal(k.normalizeIouValue('25.0'), '25');
+  assert.equal(k.normalizeIouValue('25.10'), '25.1');
+  assert.equal(k.normalizeIouValue('0.500'), '0.5');
+  assert.equal(k.normalizeEscrowAmount({ asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25.0' }).value, '25');
+  assert.equal(k.normalizeEscrowAmount({ asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25.10' }).value, '25.1');
+  assert.equal(k.escrowAmountsEqual(
+    { currency: 'USD', issuer: ISSUER, value: '25.0' },
+    { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25' },
+  ), true);
+  assert.equal(k.escrowAmountsEqual(
+    { currency: 'USD', issuer: ISSUER, value: '25.10' },
+    { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25.1' },
+  ), true);
+
+  assert.equal(k.normalizeCurrency('usd'), 'usd');
+  assert.equal(k.normalizeCurrency('USD'), 'USD');
+  assert.notEqual(k.normalizeCurrency('usd'), k.normalizeCurrency('USD'));
+  assert.equal(k.normalizeCurrency('0000000000000000000000005553440000000000'), 'USD');
+  assert.equal(k.normalizeCurrency('0000000000000000000000007573640000000000'), 'usd');
+  assert.equal(
+    k.canonicalEscrowAmount({ asset: 'IOU', currency: '0000000000000000000000005553440000000000', issuer: ISSUER, value: '1' }),
+    k.canonicalEscrowAmount({ asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '1' }),
+  );
+  assert.notEqual(
+    k.canonicalEscrowAmount({ asset: 'IOU', currency: 'usd', issuer: ISSUER, value: '1' }),
+    k.canonicalEscrowAmount({ asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '1' }),
+  );
+
   const bad = [
     { asset: 'XRP', drops: '0' },
     { asset: 'XRP', drops: '01' },
     { asset: 'IOU', currency: 'XRP', issuer: ISSUER, value: '1' },
+    { asset: 'IOU', currency: 'xrp', issuer: ISSUER, value: '1' },
     { asset: 'IOU', currency: 'USD', issuer: 'not-an-address', value: '1' },
     { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '0' },
     { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '1e2' },
@@ -68,6 +97,14 @@ test('IntentV3: asset type and amount are committed; IntentV2 still rejects IOU'
   assert.notEqual(
     k.intentHashV3({ ...iou, amount: { ...iou.amount, value: '100.6' } }),
     k.intentHashV3(iou),
+  );
+  assert.equal(
+    k.intentHashV3({ ...iou, amount: { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25.0' } }),
+    k.intentHashV3({ ...iou, amount: { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25' } }),
+  );
+  assert.notEqual(
+    k.intentHashV3({ ...iou, amount: { asset: 'IOU', currency: 'usd', issuer: ISSUER, value: '25' } }),
+    k.intentHashV3({ ...iou, amount: { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25' } }),
   );
   assert.throws(() => k.intentHashV2({ ...v2.vectors[0].intent, asset: 'IOU' }));
   assert.throws(() => k.normalizeIntentV3({ ...iou, amount: { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '-1' } }));
@@ -181,6 +218,11 @@ test('inspectXrplEscrow: IOU and MPT amounts must match the intent', async () =>
     },
   });
   assert.equal(await k.inspectXrplEscrow(clientFor({ currency: 'USD', issuer: ISSUER, value: '25' }), iouIntent, nowSec()), null);
+  assert.equal(await k.inspectXrplEscrow(clientFor({ currency: 'USD', issuer: ISSUER, value: '25.0' }), iouIntent, nowSec()), null);
+  assert.equal(await k.inspectXrplEscrow(clientFor({ currency: '0000000000000000000000005553440000000000', issuer: ISSUER, value: '25' }), iouIntent, nowSec()), null);
+  const trailing = k.normalizeIntentV3({ ...iouIntent, amount: { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: '25.10' } });
+  assert.equal(trailing.amount.value, '25.1');
+  assert.equal(await k.inspectXrplEscrow(clientFor({ currency: 'USD', issuer: ISSUER, value: '25.1' }), trailing, nowSec()), null);
   const mismatch = await k.inspectXrplEscrow(clientFor({ currency: 'USD', issuer: ISSUER, value: '26' }), iouIntent, nowSec());
   assert.equal(mismatch.status, 'refused');
   assert.equal(mismatch.reason, 'escrow-mismatch:Amount');
