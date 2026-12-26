@@ -18,7 +18,7 @@ Each `ThresholdVerifier` releases its share only after it independently checks:
 
 `ThresholdReleaseCoordinator` / `releaseThreshold` queries verifiers concurrently, each with `verifierTimeoutMs` (default 10 seconds). It continues if up to `n - k` of them are offline, refuse, or time out. As soon as `k` valid shares reconstruct a preimage that opens `intent.condition`, it proceeds without waiting on slow or hung verifiers. If the first `k` shares fail the condition check, it keeps collecting until a matching `k`-subset exists or every verifier has settled or timed out. Invalid shares (`x` outside `1..255`, wrong byte length, duplicate `x`) are discarded before subset search. Reconstruction tries `k`-subsets lazily and stops on the first match.
 
-A reconstructed preimage is checked with `conditionFromPreimage(preimage) === intent.condition` **before** building a fulfillment or submitting `EscrowFinish`. A corrupted or foreign share is refused with `condition-mismatch` (or `reconstruct-failed`). Fewer than `k` valid shares is `quorum-not-met`. A settled intent is not submitted again. A retry after `submitted-unknown` re-reads the XRPL escrow first and returns `reconcile` if that escrow is already gone, matching `releaseStrict`.
+A reconstructed preimage is checked against `intent.condition` **before** `EscrowFinish` is submitted. Reconstruction uses `preimageSha256`, which builds the fulfillment while computing the condition; `releaseThreshold` then re-checks with `conditionFromPreimage`. A corrupted or foreign share is refused with `condition-mismatch` (or `reconstruct-failed`). Fewer than `k` valid shares is `quorum-not-met`. A settled intent is not submitted again. A retry after `submitted-unknown` re-reads the XRPL escrow first and returns `reconcile` if that escrow is already gone, matching `releaseStrict`.
 
 Supported examples: 2-of-3 and 3-of-5. Share x-coordinates are unique integers `1..255`. Duplicate ids, out-of-range `k`/`n`, and a preimage that is not 32 bytes are rejected.
 
@@ -27,6 +27,7 @@ Production multi-party deployments must configure each `ThresholdVerifier` with 
 Run:
 
 ```bash
+npm ci && (cd midnight && npm ci)  # threshold demo loads midnight/eligibility.mjs
 npm run build
 npm run example:threshold          # offline, no network; Midnight prove without reveal
 node examples/threshold-release-demo.mjs --live   # XRPL testnet faucet; Midnight check is simulated

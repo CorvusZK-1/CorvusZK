@@ -85,8 +85,8 @@
       </p>
       <ul class="bullets">
         <li>Guide: <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/threshold-release.md">docs/threshold-release.md</a></li>
-        <li>Runnable demo: <code>npm run example:threshold</code> (offline 2-of-3; Midnight prove without <code>reveal</code>)</li>
-        <li>Optional live XRPL testnet mode: <code>node examples/threshold-release-demo.mjs --live</code> (public faucet; Midnight check is simulated)</li>
+        <li>Runnable demo: <code>npm run example:threshold</code> (offline 2-of-3; Midnight prove without <code>reveal</code>). From a clone, run <code>(cd midnight &amp;&amp; npm ci)</code> first so the demo can load the Compact runtime.</li>
+        <li>Optional live XRPL testnet mode: <code>node examples/threshold-release-demo.mjs --live</code> (public faucet; Midnight check is simulated; same Midnight runtime install)</li>
       </ul>
       <p class="fine">
         This is a <strong>k-of-n threshold release trust model</strong>. Unaudited. Testnet only.
@@ -238,6 +238,7 @@
 npm install &amp;&amp; npm run build
 npm run demo:offline
 npm run example:offline
+(cd midnight &amp;&amp; npm ci)
 npm run example:threshold
 npm run test:offline</code></pre>
       <p>

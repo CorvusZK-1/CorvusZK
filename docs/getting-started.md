@@ -29,10 +29,11 @@ Current release: `corvuszk@1.4.0`. 1.4.0 adds optional k-of-n threshold preimage
 ```bash
 npm install && npm run build
 npm run demo:offline
+(cd midnight && npm ci)   # threshold demo loads midnight/eligibility.mjs
 npm run example:threshold
 ```
 
-Or copy [examples/escrow-offline.mjs](../examples/escrow-offline.mjs). The threshold demo is [examples/threshold-release-demo.mjs](../examples/threshold-release-demo.mjs).
+Or copy [examples/escrow-offline.mjs](../examples/escrow-offline.mjs). The threshold demo is [examples/threshold-release-demo.mjs](../examples/threshold-release-demo.mjs). It needs the Midnight runtime packages from `midnight/package.json` (`(cd midnight && npm ci)`), including for `--live`.
 
 ## Step 2 — unit + XRPL testnet escrow
 
