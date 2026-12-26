@@ -1,12 +1,12 @@
 # What's included (CorvusZK)
 
-Honest inventory of this toolkit as of **`corvuszk@1.3.0` (23 Dec 2026)**. Four original Compact contracts live on Midnight mainnet (13 Nov 2026). Midnight Preview is the live test network. Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet (including merged `eligibility_v3` on 23 Dec 2026) and, earlier, on Midnight Preprod + XRPL testnet. Apache-2.0. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Trusted-party release model.
+Honest inventory of this toolkit as of **`corvuszk@1.4.0` (25 Dec 2026)**. Four original Compact contracts live on Midnight mainnet (13 Nov 2026). Midnight Preview is the live test network. Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet (including merged `eligibility_v3` on 23 Dec 2026) and, earlier, on Midnight Preprod + XRPL testnet. 1.4.0 adds optional k-of-n threshold preimage release. Apache-2.0. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Trusted-party release model, with an optional k-of-n threshold trust model.
 
 ## Included
 
 | Item | Notes |
 |---|---|
-| TypeScript SDK (`src/`, builds to `dist/`) | Non-custodial. Never holds funds, keys, or fulfillments. |
+| TypeScript SDK (`src/`, builds to `dist/`) | Non-custodial. Never holds funds, keys, or fulfillments. Optional k-of-n threshold preimage release (`src/shamir.ts`, `src/threshold-release.ts`): independent verifiers hold Shamir shares, check Midnight proof eligibility without requiring public on-chain preimage revelation, claim the credential before releasing a share, and `k` shares reconstruct the preimage. Dealer/setup still matters: if the dealer keeps the preimage, or `k` verifiers collude, or `reveal()` is called, the preimage is revealed. Guide: [docs/threshold-release.md](docs/threshold-release.md). Demo: `npm run example:threshold` after `(cd midnight && npm ci)`. |
 | Compact contracts | `condition`, `balance_above`, `age_over`, `eligibility`, `eligibility_v2`, and `eligibility_v3` under `contracts/` |
 | Eligibility template | `contracts/eligibility.compact`: mock Schnorr issuer, one-time nullifier bound to XRPL owner, offer sequence, destination, and preimage commitment. Historical Preprod ledger 9 run with an XRPL testnet escrow release on 12 Nov 2026 ([receipts/ledger9-preprod-2026-11-12.md](receipts/ledger9-preprod-2026-11-12.md)); first live run on ledger 8, 6 Nov 2026 ([docs/live-run.md](docs/live-run.md)). `eligibility_v3` (PR #15, 1.3.0) uses Compact stdlib JubJub Schnorr and a one-day block-time proof window; live Preview run on 23 Dec 2026 ([receipts/preview-2026-12-23-v3.md](receipts/preview-2026-12-23-v3.md)). Unaudited. |
 | Compiled circuit artifacts | `midnight/managed/` contract code, ZKIR, compiler info and the small verifier keys are in the npm package. The proving keys (about 200 MB) and `midnight/package.json` are **not**; get them from the GitHub repository (clone it, then `npm ci && (cd midnight && npm ci)`) for `npm run simulate` and real proving. |
@@ -17,6 +17,7 @@ Honest inventory of this toolkit as of **`corvuszk@1.3.0` (23 Dec 2026)**. Four 
 | XRPL escrow helpers | Create crypto-condition escrow; finish only after a proof verifies |
 | Docs | `docs/getting-started.md`, `docs/templates.md`, `docs/xrpl-escrow-flow.md`, `docs/threshold-release.md`, `docs/on-chain-submit.md`, `docs/proof-server.md`, `SECURITY.md`, this file, `README.md` |
 | Offline example | `examples/escrow-offline.mjs` (`npm run example:offline`) |
+| Threshold release demo | `examples/threshold-release-demo.mjs` (`npm run example:threshold`) — offline 2-of-3; `--live` uses the XRPL testnet faucet with a simulated Midnight check. Needs `(cd midnight && npm ci)` so `midnight/eligibility.mjs` can load the Compact runtime. |
 | Offline demo | `npm run demo:offline` — no network, no money |
 | Optional web demo | `npm run demo` — uses free XRPL testnet faucet |
 | Midnight scripts | Deploy / attest / e2e / `submit-onchain.mjs` / `live-eligibility-v3.mjs` under `midnight/` for Preview (`MIDNIGHT_NETWORK=preview`) |

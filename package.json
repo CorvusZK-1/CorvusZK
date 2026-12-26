@@ -1,6 +1,6 @@
 {
   "name": "corvuszk",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Non-custodial TypeScript SDK + Compact templates for proof-gated XRPL escrows on Midnight",
   "main": "dist/index.js",
   "directories": {

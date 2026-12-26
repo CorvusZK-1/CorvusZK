@@ -2,9 +2,13 @@
 
 All dates are Pacific time. Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet and on Midnight Preview + XRPL testnet only.
 
-## Unreleased
+## 1.4.0 — 25 Dec 2026
 
-- Optional k-of-n threshold preimage release (`src/shamir.ts`, `src/threshold-release.ts`): Shamir sharing over GF(256) with no new runtime dependencies, independent verifiers, quorum reconstruction, and a condition check before EscrowFinish. Offline demo: `npm run example:threshold`. This remains a k-of-n threshold trust model. Unaudited. Testnet only. `mainnet-not-supported` stays on.
+- Optional k-of-n threshold preimage release (pull request #30): Shamir sharing over GF(256) in `src/shamir.ts` with no new runtime dependencies, and independent verifiers in `src/threshold-release.ts`. The dealer splits the 32-byte XRPL `PREIMAGE-SHA-256` preimage; each verifier holds only its own share.
+- Threshold verification checks Midnight proof eligibility (`proven`) without requiring public on-chain preimage revelation (`preimageRevealed`). Each verifier claims the credential nullifier for this intent before releasing a share. `releaseStrict` is unchanged and still requires the revealed preimage.
+- `ThresholdReleaseCoordinator` / `releaseThreshold` collects a quorum concurrently, with a per-verifier timeout, and proceeds as soon as `k` valid shares reconstruct a preimage. Reconstruction checks the XRPL condition with `preimageSha256` (which also builds the fulfillment) and `releaseThreshold` re-checks with `conditionFromPreimage` before `EscrowFinish` is submitted. A retry after `submitted-unknown` still returns `reconcile` when the XRPL escrow is already gone, matching `releaseStrict`.
+- Offline demo: `npm run example:threshold` (`examples/threshold-release-demo.mjs`; needs `(cd midnight && npm ci)`). Guide: [docs/threshold-release.md](docs/threshold-release.md).
+- This remains a k-of-n threshold trust model. The dealer must discard the preimage after splitting. `k` colluding verifiers, or a separate on-chain `reveal()` call, still reveal the preimage. Unaudited. Testnet only. `mainnet-not-supported` stays on. Not for real value.
 
 ## 1.3.0 — 23 Dec 2026
 
