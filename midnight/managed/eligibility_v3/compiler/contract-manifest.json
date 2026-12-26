@@ -8,26 +8,26 @@
     "type": "directory",
     "contract-info.json": {
       "type": "file",
-      "size": 5368,
-      "hash": "e6bbff6100c9e3c19286be049ecd05c5248ba2895ecc4c247e264657f8daa017"
+      "size": 5533,
+      "hash": "b49a96ac1ce6dbcda6475ad3b422f8bd9bf1d06a049a287527254cf83817387a"
     }
   },
   "contract": {
     "type": "directory",
     "index.d.ts": {
       "type": "file",
-      "size": 3651,
-      "hash": "048a3a5b65ca339a5e29a89f9dcb38f0e9f600e871e5c0ea326dc322ace22fdf"
+      "size": 3724,
+      "hash": "1abe9209b5ca482829153359775820c879a7da51fc2f6ce9edb1a4c1f643464d"
     },
     "index.js": {
       "type": "file",
-      "size": 117701,
-      "hash": "150a9f27687d4e99b437affbb81739823ea4a5691f1e55b47e8a9bdffd2d59b7"
+      "size": 122707,
+      "hash": "efd562b0eec3b92c709d4b08614f3f5552f8e82213651eddce2daf061263f8e0"
     },
     "index.js.map": {
       "type": "file",
-      "size": 4110,
-      "hash": "a72be8aee1d44ab58077e2bf5638bd62fa14c65fff860bd4a149eb02949398a2"
+      "size": 4239,
+      "hash": "5ab1390dec86ec796b8f82fb189acf3c921f9602444d527e13fe05a22ca38e77"
     }
   },
   "zkir": {
@@ -44,13 +44,13 @@
     },
     "reveal.bzkir": {
       "type": "file",
-      "size": 738,
-      "hash": "8d11cf2d6e43eb97ec05c133566a74f293254ad3bcb1a78da478df6cac66e59f"
+      "size": 834,
+      "hash": "e6664cee4f71032914a5fc5263820cc9c3b08ffb9213a79c1ed17698f0749484"
     },
     "reveal.zkir": {
       "type": "file",
-      "size": 2824,
-      "hash": "a89268a17a4e4c86528b6cc5da97feaf0451e90877c62c13494dd2d21c08bfb9"
+      "size": 3190,
+      "hash": "dce3c8d4fd26ae4c22c5891a1d6c22991695961c63e58c32479965fc0280a24f"
     }
   },
   "keys": {
@@ -67,13 +67,13 @@
     },
     "reveal.prover": {
       "type": "file",
-      "size": 11277298,
-      "hash": "99403a9c8b68f64a6d9559f49d2fe64fed374a68f2f81e79c3a1d607ae9346f5"
+      "size": 11277394,
+      "hash": "dbd79c01abbab6a670d615710ecafb796eff21d6de949735d92adc04281f54a2"
     },
     "reveal.verifier": {
       "type": "file",
       "size": 2121,
-      "hash": "d5cc03713db1d6785da4edfaec642a370053ed4e8c58bb03f331fd9f1c02e1c2"
+      "hash": "43ceef58f8db1ad4c610045fa421c69f8f17cb2efe9739fb3dee5d84bdb483f3"
     }
   }
 }

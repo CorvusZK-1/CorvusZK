@@ -283,6 +283,15 @@
         "type-name": "Bytes",
         "length": 32
       }
+    },
+    {
+      "name": "allowReveal",
+      "index": 14,
+      "exported": true,
+      "storage": "Cell",
+      "type": {
+        "type-name": "Boolean"
+      }
     }
   ]
 }

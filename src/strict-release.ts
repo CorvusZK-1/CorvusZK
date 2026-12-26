@@ -18,7 +18,13 @@
  */
 import { preimageSha256 } from './crypto-condition.js';
 import * as xrpl from 'xrpl';
-import { normalizeIntentV2, intentHashV2, type IntentV2 } from './intent.js';
+import {
+  normalizeSettlementIntent,
+  settlementIntentAmount,
+  settlementIntentHash,
+  type SettlementIntent,
+} from './intent.js';
+import { escrowAmountsEqual, toXrplAmount } from './escrow-amount.js';
 import { RegistryConflict, type MemoryPolicyRegistry } from './registry.js';
 import type { ExpectedChainPolicy, VerificationOutcome } from './index.js';
 
@@ -57,7 +63,7 @@ const res = (status: StrictReleaseStatus, reason: string, txHash?: string): Stri
 
 export type StrictReleaseInspectOk = {
   ok: true;
-  intent: IntentV2;
+  intent: SettlementIntent;
   hash: string;
   ledger: Record<string, unknown>;
   nowSec: number;
@@ -69,7 +75,7 @@ export type StrictReleaseInspectOpts = {
   client?: XrplLike;
   backend: StrictBackend;
   registry: MemoryPolicyRegistry;
-  intent: IntentV2;
+  intent: SettlementIntent;
   contractAddress: string;
   trustMode: TrustMode;
   now?: () => number;
@@ -79,6 +85,13 @@ export type StrictReleaseInspectOpts = {
    * Threshold release passes false so shares can be collected after `prove()` only.
    */
   requirePreimageRevealed?: boolean;
+  /**
+   * When true, require eligibility_v3 with immutable `allowReveal === false` and
+   * `preimageRevealed === false`. Closes the on-chain reveal() bypass of a k-of-n quorum.
+   * Default false so existing threshold callers keep working; institutional threshold
+   * release should pass true.
+   */
+  requireThresholdOnly?: boolean;
 };
 
 /**
@@ -91,11 +104,11 @@ export async function inspectStrictReleasePolicy(o: StrictReleaseInspectOpts): P
   const template: StrictTemplate = o.contractTemplate ?? 'eligibility_v2';
   if (!STRICT_TEMPLATES.includes(template)) return { ok: false, result: res('refused', `unknown-contract-template: ${String(template)}`) };
 
-  let intent: IntentV2;
+  let intent: SettlementIntent;
   let hash: string;
   try {
-    intent = normalizeIntentV2(o.intent);
-    hash = intentHashV2(intent);
+    intent = normalizeSettlementIntent(o.intent);
+    hash = settlementIntentHash(intent);
   } catch (e) {
     return { ok: false, result: res('refused', 'malformed-intent: ' + (e as Error).message) };
   }
@@ -133,17 +146,39 @@ export async function inspectStrictReleasePolicy(o: StrictReleaseInspectOpts): P
       escrowOwner: accountHex32(intent.owner),
       offerSequence: String(intent.offerSequence),
       escrowDestination: accountHex32(intent.destination),
+      ...(o.requireThresholdOnly ? { allowReveal: 'false' } : {}),
     },
   });
   if (outcome.status !== 'verified' || !outcome.evidence) {
     const map: Record<string, StrictReleaseStatus> = { rejected: 'refused', unavailable: 'unavailable', pending: 'pending', expired: 'expired' };
     return { ok: false, result: res(map[outcome.status] ?? 'refused', 'midnight:' + outcome.reason) };
   }
+  if (o.requireThresholdOnly) {
+    const denied = thresholdOnlyDenial(template, outcome.evidence.ledger);
+    if (denied) return { ok: false, result: res('refused', denied) };
+  }
   return { ok: true, intent, hash, ledger: outcome.evidence.ledger, nowSec, template };
 }
 
+/** Clear error codes when threshold-only mode is required. */
+export function thresholdOnlyDenial(template: StrictTemplate, ledger: Record<string, unknown>): string | null {
+  if (template !== 'eligibility_v3') {
+    return 'threshold-only-required:eligibility_v3-required: eligibility_v2 still exposes reveal()';
+  }
+  if (ledger.allowReveal !== false) {
+    if (ledger.allowReveal === true) {
+      return 'threshold-only-required:reveal-still-allowed: deploy eligibility_v3 with allowReveal false';
+    }
+    return 'threshold-only-required:allowReveal-missing: this contract predates the immutable allowReveal flag; redeploy eligibility_v3 with allowReveal false';
+  }
+  if (ledger.preimageRevealed === true) {
+    return 'threshold-only-required:preimage-already-revealed';
+  }
+  return null;
+}
+
 /** Validated XRPL escrow must match the intent and sit inside its finish window. Null means ok. */
-export async function inspectXrplEscrow(client: XrplLike, intent: IntentV2, nowSec: number): Promise<StrictReleaseResult | null> {
+export async function inspectXrplEscrow(client: XrplLike, intent: SettlementIntent, nowSec: number): Promise<StrictReleaseResult | null> {
   let networkId: number;
   let node: Record<string, unknown>;
   try {
@@ -165,7 +200,6 @@ export async function inspectXrplEscrow(client: XrplLike, intent: IntentV2, nowS
   const want: Record<string, unknown> = {
     Account: intent.owner,
     Destination: intent.destination,
-    Amount: intent.amountDrops,
     Condition: intent.condition,
     CancelAfter: intent.cancelAfter,
     FinishAfter: intent.finishAfter ?? undefined,
@@ -174,6 +208,9 @@ export async function inspectXrplEscrow(client: XrplLike, intent: IntentV2, nowS
   for (const [key, v] of Object.entries(want)) {
     const got = key === 'Condition' && typeof node[key] === 'string' ? (node[key] as string).toUpperCase() : node[key];
     if (got !== v) return res('refused', `escrow-mismatch:${key}`);
+  }
+  if (!escrowAmountsEqual(node.Amount, toXrplAmount(settlementIntentAmount(intent)))) {
+    return res('refused', 'escrow-mismatch:Amount');
   }
   const rippleNow = nowSec - RIPPLE_EPOCH;
   if (rippleNow >= intent.cancelAfter) return res('refused', 'cancel-window-open: escrow can no longer be finished; use EscrowCancel to refund the owner');
@@ -193,7 +230,7 @@ export async function releaseStrict(o: {
   submitter: { address: string };
   backend: StrictBackend;
   registry: MemoryPolicyRegistry;
-  intent: IntentV2;
+  intent: SettlementIntent;
   contractAddress: string;
   trustMode: TrustMode;
   now?: () => number;

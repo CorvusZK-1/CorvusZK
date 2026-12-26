@@ -10,6 +10,8 @@
  *     `preprod` attaches live Preprod contract addresses from deployments.preprod.json.
  *     `submitOnChain` posts a callTx for those three. `deployEligibility`, `callEligibility`,
  *     and `readEligibilityState` deploy and run eligibility prove/reveal on Preprod.
+ * XRPL escrows: createEscrow accepts native XRP (`amountXrp`) and XLS-85 TokenEscrow amounts
+ * (IOU / MPT). Mainnet release stays refused. Unaudited. Not for real value.
  */
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -17,6 +19,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as xrpl from 'xrpl';
 import { preimageSha256 } from './crypto-condition.js';
 import { midnightConfig, type MidnightEndpointOverrides, type MidnightNetworkName } from './midnight-config.js';
+import {
+  checkIssuerTokenEscrowSupport,
+  checkMptTokenEscrowSupport,
+  fromXrplAmount,
+  normalizeEscrowAmount,
+  toXrplAmount,
+  type EscrowAmount,
+} from './escrow-amount.js';
 
 export type Claim =
   | { kind: 'condition'; commitment: string }
@@ -768,6 +778,11 @@ export class MidnightBackend implements ProofBackend {
     witness?: Record<string, unknown>;
     walletName?: string;
     syncTimeoutMs?: number;
+    /**
+     * eligibility_v3 only. Immutable constructor flag. Default true (reveal allowed, trusted-party path).
+     * Pass false for threshold-only deployments so reveal() is refused on-chain.
+     */
+    allowReveal?: boolean;
   }): Promise<OnChainSubmitResult> {
     this.requireConfig();
     const bridge = await this.getBridge();
@@ -925,15 +940,38 @@ export function createCryptoCondition() {
 export async function createEscrow(
   client: xrpl.Client,
   payer: xrpl.Wallet,
-  o: { destination: string; amountXrp: string; condition: string; cancelAfterSec?: number }
+  o: {
+    destination: string;
+    /** Legacy XRP path. Still accepted; mutually exclusive with a non-XRP `amount`. */
+    amountXrp?: string;
+    /** Typed amount: XRP drops, IOU, or MPT. Prefer this for TokenEscrow. */
+    amount?: EscrowAmount;
+    condition: string;
+    cancelAfterSec?: number;
+    /**
+     * Skip the IOU issuer / MPT issuance preflight. Default false: IOU createEscrow
+     * calls checkIssuerTokenEscrowSupport and refuses if lsfAllowTrustLineLocking is unset.
+     */
+    skipIssuerPreflight?: boolean;
+  }
 ) {
+  const amount = resolveCreateEscrowAmount(o);
+  if (!o.skipIssuerPreflight) {
+    if (amount.asset === 'IOU') {
+      const support = await checkIssuerTokenEscrowSupport(client, amount.issuer);
+      if (!support.supported) throw new Error(support.reason);
+    } else if (amount.asset === 'MPT') {
+      const support = await checkMptTokenEscrowSupport(client, amount.mpt_issuance_id);
+      if (!support.supported) throw new Error(support.reason);
+    }
+  }
   const now = xrpl.isoTimeToRippleTime(new Date().toISOString());
   const r = await client.submitAndWait(
     {
       TransactionType: 'EscrowCreate',
       Account: payer.address,
       Destination: o.destination,
-      Amount: xrpl.xrpToDrops(o.amountXrp),
+      Amount: toXrplAmount(amount),
       Condition: o.condition,
       CancelAfter: now + (o.cancelAfterSec ?? 86400),
     },
@@ -988,10 +1026,28 @@ export async function verifyAndReleaseEscrow(
 /** Explicitly named alias of the demo-only release API. */
 export const unsafeDemoVerifyAndReleaseEscrow = verifyAndReleaseEscrow;
 
+function resolveCreateEscrowAmount(o: { amountXrp?: string; amount?: EscrowAmount }): EscrowAmount {
+  if (o.amount && o.amountXrp != null) {
+    const typed = normalizeEscrowAmount(o.amount);
+    if (typed.asset !== 'XRP') {
+      throw new Error('createEscrow: pass amountXrp or a typed amount, not both, unless both are the same XRP drops');
+    }
+    const drops = xrpl.xrpToDrops(o.amountXrp);
+    if (typed.drops !== drops) {
+      throw new Error('createEscrow: amountXrp and amount.drops disagree');
+    }
+    return typed;
+  }
+  if (o.amount) return normalizeEscrowAmount(o.amount);
+  if (o.amountXrp != null) return { asset: 'XRP', drops: xrpl.xrpToDrops(o.amountXrp) };
+  throw new Error('createEscrow: amountXrp or amount is required');
+}
+
 export const XRPL_TESTNET_WSS = 'wss://testnet.xrpl-labs.com';
 export const explorerTx = (h: string) => `https://testnet.xrpl.org/transactions/${h}`;
 export * from './midnight-config.js';
 export * from './intent.js';
+export * from './escrow-amount.js';
 export * from './registry.js';
 export * from './strict-release.js';
 export * from './crypto-condition.js';

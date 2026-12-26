@@ -1,7 +1,7 @@
 import { type Share } from './shamir.js';
 import { type StrictBackend, type StrictReleaseResult, type StrictReleaseStatus, type StrictTemplate, type TrustMode, type XrplLike } from './strict-release.js';
 import { type MemoryPolicyRegistry } from './registry.js';
-import type { IntentV2 } from './intent.js';
+import type { SettlementIntent } from './intent.js';
 export type ThresholdShare = Share;
 export type ThresholdReleaseStatus = StrictReleaseStatus;
 export type ThresholdReleaseResult = StrictReleaseResult & {
@@ -12,11 +12,16 @@ export type ThresholdReleaseRequest = {
     client: XrplLike;
     backend: StrictBackend;
     registry: MemoryPolicyRegistry;
-    intent: IntentV2;
+    intent: SettlementIntent;
     contractAddress: string;
     trustMode: TrustMode;
     now?: () => number;
     contractTemplate?: StrictTemplate;
+    /**
+     * When true, refuse share release unless eligibility_v3 has allowReveal === false
+     * and the preimage is not already on the public ledger.
+     */
+    requireThresholdOnly?: boolean;
 };
 export type ShareRelease = {
     ok: true;

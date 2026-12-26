@@ -31,7 +31,7 @@ Use it to gate a payment on a private yes/no from a named attester (a courier, a
 ## eligibility — mock issuer, one escrow
 `contracts/eligibility.compact` is separate from the three templates above. A labeled in-process issuer signs a commitment to a holder secret with Schnorr on Compact's embedded curve (written for toolchain 0.31.1, now compiled with Compact 0.36.0; 96-bit demo scalars). The circuit checks that signature and `expiry >= asOf`, then records one use. The public nullifier is bound to the holder secret, credential type, XRPL owner, offer sequence, destination, and the preimage commitment. `reveal()` writes the XRPL preimage only after `prove()` has succeeded once.
 
-`contracts/eligibility_v3.compact` is the 1.3.0 replacement path: Compact standard library JubJub Schnorr (CZ-005) and a one-day block-time proof window (CZ-007). It is merged on `main`, unaudited, and awaiting outside cryptographic review. The demo v1/v2 issuer remains insecure.
+`contracts/eligibility_v3.compact` is the 1.3.0 replacement path: Compact standard library JubJub Schnorr (CZ-005) and a one-day block-time proof window (CZ-007). 1.5.0 adds immutable `allowReveal`; when false, `reveal()` is refused. Spec: [eligibility-v3-spec.md](eligibility-v3-spec.md). It is merged on `main`, unaudited, and awaiting outside cryptographic review. The demo v1/v2 issuer remains insecure.
 
 This is not an XRPL CredentialCreate, not Ed25519, and not a regulated KYC check. The holder secret and subject commitment are not ledger fields. The nullifier is public and links the same inputs if they are reused on a fresh contract. A fresh contract starts unused. There is no global nullifier set.
 

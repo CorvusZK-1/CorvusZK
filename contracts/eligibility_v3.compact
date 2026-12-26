@@ -17,6 +17,12 @@ import CompactStandardLibrary;
 // must be valid until asOf + PROOF_WINDOW, so an expired credential cannot prove at any time.
 // v1 and v2 stay for the recorded demo and are labelled insecure.
 // XRPL still does not verify this proof (CZ-004, ADR-001): trusted policy party release.
+//
+// allowReveal is an immutable constructor setting. When false, reveal() is refused, so a
+// k-of-n threshold release cannot be bypassed by publishing the preimage on Midnight.
+// Existing 1.3.0/1.4.0 deployments used the previous constructor (no allowReveal) and still
+// expose reveal(); new deploys must recompile and pass the flag. Default in the SDK is true
+// so the trusted-party reveal path stays available.
 
 export ledger issuerX: Field;
 export ledger issuerY: Field;
@@ -32,6 +38,7 @@ export ledger preimageRevealed: Boolean;
 export ledger revealedPreimage: Bytes<32>;
 export ledger intentHash: Bytes<32>;
 export ledger credentialNullifier: Bytes<32>;
+export ledger allowReveal: Boolean;
 
 export pure circuit proofWindowSeconds(): Uint<64> {
   return 86400;
@@ -51,7 +58,8 @@ constructor(
   owner: Bytes<32>,
   seq: Uint<32>,
   dest: Bytes<32>,
-  iHash: Bytes<32>
+  iHash: Bytes<32>,
+  allowReveal_: Boolean
 ) {
   issuerX = disclose(ix);
   issuerY = disclose(iy);
@@ -67,6 +75,7 @@ constructor(
   revealedPreimage = pad(32, "");
   intentHash = disclose(iHash);
   credentialNullifier = pad(32, "");
+  allowReveal = disclose(allowReveal_);
 }
 
 export pure circuit subjectCommit(secret: Bytes<32>): Bytes<32> {
@@ -132,7 +141,10 @@ export circuit prove(): [] {
 
 // Writes the XRPL preimage to public state only after prove() has succeeded.
 // Anyone who already knows the preimage can ignore this and finish the escrow.
+// When allowReveal is false, this circuit always fails: threshold-only deployments
+// keep the preimage off the public Midnight ledger.
 export circuit reveal(): [] {
+  assert(allowReveal, "reveal disabled");
   assert(proven, "eligibility not proven");
   assert(!preimageRevealed, "preimage already revealed");
   const p = releasePreimage();

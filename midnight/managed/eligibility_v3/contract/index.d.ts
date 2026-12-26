@@ -52,6 +52,7 @@ export type Ledger = {
   readonly revealedPreimage: Uint8Array;
   readonly intentHash: Uint8Array;
   readonly credentialNullifier: Uint8Array;
+  readonly allowReveal: boolean;
 }
 
 export declare class Contract<PS = any, W extends Witnesses<PS> = Witnesses<PS>> {
@@ -69,7 +70,8 @@ export declare class Contract<PS = any, W extends Witnesses<PS> = Witnesses<PS>>
                owner_0: Uint8Array,
                seq_0: bigint,
                dest_0: Uint8Array,
-               iHash_0: Uint8Array): Promise<__compactRuntime.ConstructorResult<PS>>;
+               iHash_0: Uint8Array,
+               allowReveal__0: boolean): Promise<__compactRuntime.ConstructorResult<PS>>;
 }
 
 export declare function ledger(state: __compactRuntime.StateValue | __compactRuntime.ChargedState): Ledger;

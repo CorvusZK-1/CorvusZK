@@ -16,6 +16,7 @@ import { conditionFromPreimage, preimageSha256 } from './crypto-condition.js';
 import { reconstructPreimage, zeroize, zeroizeShare, zeroizeShares, } from './shamir.js';
 import { TRUST_MODE, credentialAvailable, inspectStrictReleasePolicy, inspectXrplEscrow, } from './strict-release.js';
 import { RegistryConflict } from './registry.js';
+import { thresholdOnlyDenial } from './strict-release.js';
 export const DEFAULT_VERIFIER_TIMEOUT_MS = 10_000;
 const MAX_SUBSET_TRIES = 256;
 const PREIMAGE_BYTES = 32;
@@ -148,6 +149,7 @@ export class ThresholdVerifier {
             now,
             contractTemplate,
             requirePreimageRevealed: false,
+            requireThresholdOnly: req.requireThresholdOnly === true,
         });
         if (!gate.ok)
             return { ok: false, reason: gate.result.reason };
@@ -157,6 +159,11 @@ export class ThresholdVerifier {
             return { ok: false, reason: 'condition-mismatch' };
         if (gate.ledger.proven !== true)
             return { ok: false, reason: 'midnight:predicate-not-proven-on-chain' };
+        if (req.requireThresholdOnly === true) {
+            const denied = thresholdOnlyDenial(gate.template, gate.ledger);
+            if (denied)
+                return { ok: false, reason: denied };
+        }
         const credNull = String(gate.ledger.credentialNullifier ?? '');
         if (!credentialAvailable(registry, credNull, gate.intent.intentId)) {
             const owner = registry.credentialOwner(credNull);
@@ -289,9 +296,18 @@ export async function releaseThreshold(o) {
         if (o?.trustMode !== TRUST_MODE) {
             return result('refused', `trust-mode-required: pass trustMode '${TRUST_MODE}' (ADR-001)`);
         }
-        const gate = await inspectStrictReleasePolicy({ ...o, requirePreimageRevealed: false });
+        const gate = await inspectStrictReleasePolicy({
+            ...o,
+            requirePreimageRevealed: false,
+            requireThresholdOnly: o.requireThresholdOnly === true,
+        });
         if (!gate.ok)
             return { ...gate.result, verifiersAsked: asked, sharesCollected: 0 };
+        if (o.requireThresholdOnly === true) {
+            const denied = thresholdOnlyDenial(gate.template, gate.ledger);
+            if (denied)
+                return result('refused', denied, { verifiersAsked: asked, sharesCollected: 0 });
+        }
         if (!Number.isInteger(o.threshold) || o.threshold < 2) {
             return result('refused', 'invalid-threshold');
         }
@@ -317,6 +333,7 @@ export async function releaseThreshold(o) {
             trustMode: o.trustMode,
             now: o.now,
             contractTemplate: o.contractTemplate,
+            requireThresholdOnly: o.requireThresholdOnly === true,
         };
         const timeoutMs = Number.isFinite(o.verifierTimeoutMs) && o.verifierTimeoutMs > 0
             ? o.verifierTimeoutMs

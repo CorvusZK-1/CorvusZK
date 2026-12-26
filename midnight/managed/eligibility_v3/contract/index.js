@@ -192,7 +192,7 @@ export class Contract {
         if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
           __compactRuntime.typeError('prove',
                                      'argument 1 (as invoked from Typescript)',
-                                     'eligibility_v3.compact line 110 char 1',
+                                     'eligibility_v3.compact line 119 char 1',
                                      'CircuitContext',
                                      contextOrig_0)
         }
@@ -216,7 +216,7 @@ export class Contract {
         if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
           __compactRuntime.typeError('reveal',
                                      'argument 1 (as invoked from Typescript)',
-                                     'eligibility_v3.compact line 135 char 1',
+                                     'eligibility_v3.compact line 146 char 1',
                                      'CircuitContext',
                                      contextOrig_0)
         }
@@ -243,8 +243,8 @@ export class Contract {
     };
   }
   async initialState(...args_0) {
-    if (args_0.length !== 10) {
-      throw new __compactRuntime.CompactError(`Contract state constructor: expected 10 arguments (as invoked from Typescript), received ${args_0.length}`);
+    if (args_0.length !== 11) {
+      throw new __compactRuntime.CompactError(`Contract state constructor: expected 11 arguments (as invoked from Typescript), received ${args_0.length}`);
     }
     const constructorContext_0 = args_0[0];
     const ix_0 = args_0[1];
@@ -256,6 +256,7 @@ export class Contract {
     const seq_0 = args_0[7];
     const dest_0 = args_0[8];
     const iHash_0 = args_0[9];
+    const allowReveal__0 = args_0[10];
     if (typeof(constructorContext_0) !== 'object') {
       throw new __compactRuntime.CompactError(`Contract state constructor: expected 'constructorContext' in argument 1 (as invoked from Typescript) to be an object`);
     }
@@ -271,68 +272,76 @@ export class Contract {
     if (!(typeof(ix_0) === 'bigint' && ix_0 >= 0 && ix_0 <= __compactRuntime.MAX_FIELD)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 1 (argument 2 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Field',
                                  ix_0)
     }
     if (!(typeof(iy_0) === 'bigint' && iy_0 >= 0 && iy_0 <= __compactRuntime.MAX_FIELD)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 2 (argument 3 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Field',
                                  iy_0)
     }
     if (!(ctype_0.buffer instanceof ArrayBuffer && ctype_0.BYTES_PER_ELEMENT === 1 && ctype_0.length === 32)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 3 (argument 4 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Bytes<32>',
                                  ctype_0)
     }
     if (!(typeof(asOf__0) === 'bigint' && asOf__0 >= 0n && asOf__0 <= 18446744073709551615n)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 4 (argument 5 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Uint<0..18446744073709551616>',
                                  asOf__0)
     }
     if (!(pCommit_0.buffer instanceof ArrayBuffer && pCommit_0.BYTES_PER_ELEMENT === 1 && pCommit_0.length === 32)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 5 (argument 6 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Bytes<32>',
                                  pCommit_0)
     }
     if (!(owner_0.buffer instanceof ArrayBuffer && owner_0.BYTES_PER_ELEMENT === 1 && owner_0.length === 32)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 6 (argument 7 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Bytes<32>',
                                  owner_0)
     }
     if (!(typeof(seq_0) === 'bigint' && seq_0 >= 0n && seq_0 <= 4294967295n)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 7 (argument 8 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Uint<0..4294967296>',
                                  seq_0)
     }
     if (!(dest_0.buffer instanceof ArrayBuffer && dest_0.BYTES_PER_ELEMENT === 1 && dest_0.length === 32)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 8 (argument 9 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Bytes<32>',
                                  dest_0)
     }
     if (!(iHash_0.buffer instanceof ArrayBuffer && iHash_0.BYTES_PER_ELEMENT === 1 && iHash_0.length === 32)) {
       __compactRuntime.typeError('Contract state constructor',
                                  'argument 9 (argument 10 as invoked from Typescript)',
-                                 'eligibility_v3.compact line 45 char 1',
+                                 'eligibility_v3.compact line 52 char 1',
                                  'Bytes<32>',
                                  iHash_0)
     }
+    if (!(typeof(allowReveal__0) === 'boolean')) {
+      __compactRuntime.typeError('Contract state constructor',
+                                 'argument 10 (argument 11 as invoked from Typescript)',
+                                 'eligibility_v3.compact line 52 char 1',
+                                 'Boolean',
+                                 allowReveal__0)
+    }
     const state_0 = new __compactRuntime.ContractState();
     let stateValue_0 = __compactRuntime.StateValue.newArray();
+    stateValue_0 = stateValue_0.arrayPush(__compactRuntime.StateValue.newNull());
     stateValue_0 = stateValue_0.arrayPush(__compactRuntime.StateValue.newNull());
     stateValue_0 = stateValue_0.arrayPush(__compactRuntime.StateValue.newNull());
     stateValue_0 = stateValue_0.arrayPush(__compactRuntime.StateValue.newNull());
@@ -501,6 +510,16 @@ export class Contract {
                                       partialProofData,
                                       [
                                        { push: { storage: false,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_20.toValue(14n),
+                                                                                              alignment: _descriptor_20.alignment() }).encode() } },
+                                       { push: { storage: true,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_1.toValue(false),
+                                                                                              alignment: _descriptor_1.alignment() }).encode() } },
+                                       { ins: { cached: false, n: 1 } }]);
+    __compactRuntime.queryLedgerState(context,
+                                      partialProofData,
+                                      [
+                                       { push: { storage: false,
                                                  value: __compactRuntime.StateValue.newCell({ value: _descriptor_20.toValue(0n),
                                                                                               alignment: _descriptor_20.alignment() }).encode() } },
                                        { push: { storage: true,
@@ -637,6 +656,16 @@ export class Contract {
                                                  value: __compactRuntime.StateValue.newCell({ value: _descriptor_0.toValue(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
                                                                                               alignment: _descriptor_0.alignment() }).encode() } },
                                        { ins: { cached: false, n: 1 } }]);
+    __compactRuntime.queryLedgerState(context,
+                                      partialProofData,
+                                      [
+                                       { push: { storage: false,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_20.toValue(14n),
+                                                                                              alignment: _descriptor_20.alignment() }).encode() } },
+                                       { push: { storage: true,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_1.toValue(allowReveal__0),
+                                                                                              alignment: _descriptor_1.alignment() }).encode() } },
+                                       { ins: { cached: false, n: 1 } }]);
     state_0.data = new __compactRuntime.ChargedState(context.callContext.currentQueryContext.state.state);
     return {
       currentContractState: state_0,
@@ -739,7 +768,7 @@ export class Contract {
     if (!(result_0.buffer instanceof ArrayBuffer && result_0.BYTES_PER_ELEMENT === 1 && result_0.length === 32)) {
       __compactRuntime.typeError('holderSecret',
                                  'return value',
-                                 'eligibility_v3.compact line 40 char 1',
+                                 'eligibility_v3.compact line 47 char 1',
                                  'Bytes<32>',
                                  result_0)
     }
@@ -756,7 +785,7 @@ export class Contract {
     if (!(typeof(result_0) === 'bigint' && result_0 >= 0n && result_0 <= 18446744073709551615n)) {
       __compactRuntime.typeError('expiry',
                                  'return value',
-                                 'eligibility_v3.compact line 41 char 1',
+                                 'eligibility_v3.compact line 48 char 1',
                                  'Uint<0..18446744073709551616>',
                                  result_0)
     }
@@ -773,7 +802,7 @@ export class Contract {
     if (!(typeof(result_0) === 'object' && typeof(result_0.announcement.x) === 'bigint' && result_0.announcement.x >= 0n && result_0.announcement.x <= __compactRuntime.MAX_FIELD && typeof(result_0.announcement.y) === 'bigint' && result_0.announcement.y >= 0n && result_0.announcement.y <= __compactRuntime.MAX_FIELD && typeof(result_0.response) === 'bigint' && result_0.response >= 0 && result_0.response <= __compactRuntime.MAX_FIELD)) {
       __compactRuntime.typeError('signature',
                                  'return value',
-                                 'eligibility_v3.compact line 42 char 1',
+                                 'eligibility_v3.compact line 49 char 1',
                                  'struct JubjubSchnorrSignature<announcement: JubjubPoint, response: Field>',
                                  result_0)
     }
@@ -790,7 +819,7 @@ export class Contract {
     if (!(result_0.buffer instanceof ArrayBuffer && result_0.BYTES_PER_ELEMENT === 1 && result_0.length === 32)) {
       __compactRuntime.typeError('releasePreimage',
                                  'return value',
-                                 'eligibility_v3.compact line 43 char 1',
+                                 'eligibility_v3.compact line 50 char 1',
                                  'Bytes<32>',
                                  result_0)
     }
@@ -810,7 +839,7 @@ export class Contract {
                                                                sub_0,
                                                                __compactRuntime.convertBigintToBytes(32,
                                                                                                      exp_0,
-                                                                                                     'eligibility_v3.compact line 81 char 5')]))];
+                                                                                                     'eligibility_v3.compact line 90 char 5')]))];
   }
   async _escrowNullifier_0(context, partialProofData, secret_0) {
     return this._persistentHash_2([new Uint8Array([99, 111, 114, 118, 117, 115, 122, 107, 58, 101, 115, 99, 114, 111, 119, 45, 110, 117, 108, 108, 58, 118, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
@@ -852,7 +881,7 @@ export class Contract {
                                                                                                                                                                alignment: _descriptor_20.alignment() } }] } },
                                                                                                                                     { popeq: { cached: false,
                                                                                                                                                result: undefined } }]).value),
-                                                                         'eligibility_v3.compact line 93 char 5'),
+                                                                         'eligibility_v3.compact line 102 char 5'),
                                    _descriptor_0.fromValue(__compactRuntime.queryLedgerState(context,
                                                                                              partialProofData,
                                                                                              [
@@ -918,7 +947,7 @@ export class Contract {
                                                                                                                                                                alignment: _descriptor_20.alignment() } }] } },
                                                                                                                                     { popeq: { cached: false,
                                                                                                                                                result: undefined } }]).value),
-                                                                         'eligibility_v3.compact line 105 char 5'),
+                                                                         'eligibility_v3.compact line 114 char 5'),
                                    __compactRuntime.convertBigintToBytes(32,
                                                                          _descriptor_3.fromValue(__compactRuntime.queryLedgerState(context,
                                                                                                                                    partialProofData,
@@ -932,7 +961,7 @@ export class Contract {
                                                                                                                                                                alignment: _descriptor_20.alignment() } }] } },
                                                                                                                                     { popeq: { cached: false,
                                                                                                                                                result: undefined } }]).value),
-                                                                         'eligibility_v3.compact line 106 char 5')]);
+                                                                         'eligibility_v3.compact line 115 char 5')]);
   }
   async _prove_0(context, partialProofData) {
     __compactRuntime.assert(!_descriptor_1.fromValue(__compactRuntime.queryLedgerState(context,
@@ -994,7 +1023,7 @@ export class Contract {
     const exp_0 = this._expiry_0(context, partialProofData);
     const deadline_0 = ((t1) => {
                          if (t1 > 18446744073709551615n) {
-                           throw new __compactRuntime.CompactError('eligibility_v3.compact line 121 char 20: cast from Field or Uint value to smaller Uint value failed: ' + t1 + ' is greater than 18446744073709551615');
+                           throw new __compactRuntime.CompactError('eligibility_v3.compact line 130 char 20: cast from Field or Uint value to smaller Uint value failed: ' + t1 + ' is greater than 18446744073709551615');
                          }
                          return t1;
                        })(_descriptor_2.fromValue(__compactRuntime.queryLedgerState(context,
@@ -1113,6 +1142,19 @@ export class Contract {
     return [];
   }
   async _reveal_0(context, partialProofData) {
+    __compactRuntime.assert(_descriptor_1.fromValue(__compactRuntime.queryLedgerState(context,
+                                                                                      partialProofData,
+                                                                                      [
+                                                                                       { dup: { n: 0 } },
+                                                                                       { idx: { cached: false,
+                                                                                                pushPath: false,
+                                                                                                path: [
+                                                                                                       { tag: 'value',
+                                                                                                         value: { value: _descriptor_20.toValue(14n),
+                                                                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                                                                       { popeq: { cached: false,
+                                                                                                  result: undefined } }]).value),
+                            'reveal disabled');
     __compactRuntime.assert(_descriptor_1.fromValue(__compactRuntime.queryLedgerState(context,
                                                                                       partialProofData,
                                                                                       [
@@ -1415,6 +1457,20 @@ export function ledger(stateOrChargedState) {
                                                                                                    alignment: _descriptor_20.alignment() } }] } },
                                                                         { popeq: { cached: false,
                                                                                    result: undefined } }]).value);
+    },
+    get allowReveal() {
+      return _descriptor_1.fromValue(__compactRuntime.queryLedgerState(context,
+                                                                       partialProofData,
+                                                                       [
+                                                                        { dup: { n: 0 } },
+                                                                        { idx: { cached: false,
+                                                                                 pushPath: false,
+                                                                                 path: [
+                                                                                        { tag: 'value',
+                                                                                          value: { value: _descriptor_20.toValue(14n),
+                                                                                                   alignment: _descriptor_20.alignment() } }] } },
+                                                                        { popeq: { cached: false,
+                                                                                   result: undefined } }]).value);
     }
   };
 }
@@ -1442,7 +1498,7 @@ export const pureCircuits = {
     if (!(secret_0.buffer instanceof ArrayBuffer && secret_0.BYTES_PER_ELEMENT === 1 && secret_0.length === 32)) {
       __compactRuntime.typeError('subjectCommit',
                                  'argument 1',
-                                 'eligibility_v3.compact line 72 char 1',
+                                 'eligibility_v3.compact line 81 char 1',
                                  'Bytes<32>',
                                  secret_0)
     }
@@ -1458,21 +1514,21 @@ export const pureCircuits = {
     if (!(ctype_0.buffer instanceof ArrayBuffer && ctype_0.BYTES_PER_ELEMENT === 1 && ctype_0.length === 32)) {
       __compactRuntime.typeError('credentialMessage',
                                  'argument 1',
-                                 'eligibility_v3.compact line 76 char 1',
+                                 'eligibility_v3.compact line 85 char 1',
                                  'Bytes<32>',
                                  ctype_0)
     }
     if (!(sub_0.buffer instanceof ArrayBuffer && sub_0.BYTES_PER_ELEMENT === 1 && sub_0.length === 32)) {
       __compactRuntime.typeError('credentialMessage',
                                  'argument 2',
-                                 'eligibility_v3.compact line 76 char 1',
+                                 'eligibility_v3.compact line 85 char 1',
                                  'Bytes<32>',
                                  sub_0)
     }
     if (!(typeof(exp_0) === 'bigint' && exp_0 >= 0n && exp_0 <= 18446744073709551615n)) {
       __compactRuntime.typeError('credentialMessage',
                                  'argument 3',
-                                 'eligibility_v3.compact line 76 char 1',
+                                 'eligibility_v3.compact line 85 char 1',
                                  'Uint<0..18446744073709551616>',
                                  exp_0)
     }
@@ -1481,7 +1537,7 @@ export const pureCircuits = {
 };
 export const expectedVk = {
   'prove': 'b7de4b350f6175e91b13f32ee327580c4bec0e7b8afd13be0ccbdc74d2bdb2cd',
-  'reveal': 'd5cc03713db1d6785da4edfaec642a370053ed4e8c58bb03f331fd9f1c02e1c2',
+  'reveal': '43ceef58f8db1ad4c610045fa421c69f8f17cb2efe9739fb3dee5d84bdb483f3',
 };
 
 export const circuitSignatures = {

@@ -1,5 +1,6 @@
 import * as xrpl from 'xrpl';
 import { type MidnightEndpointOverrides, type MidnightNetworkName } from './midnight-config.js';
+import { type EscrowAmount } from './escrow-amount.js';
 export type Claim = {
     kind: 'condition';
     commitment: string;
@@ -287,6 +288,11 @@ export declare class MidnightBackend implements ProofBackend {
         witness?: Record<string, unknown>;
         walletName?: string;
         syncTimeoutMs?: number;
+        /**
+         * eligibility_v3 only. Immutable constructor flag. Default true (reveal allowed, trusted-party path).
+         * Pass false for threshold-only deployments so reveal() is refused on-chain.
+         */
+        allowReveal?: boolean;
     }): Promise<OnChainSubmitResult>;
     /** Post eligibility prove() or reveal() on Preprod. Witnesses are caller-supplied and not stored. */
     callEligibility(o: {
@@ -342,9 +348,17 @@ export declare function createCryptoCondition(): {
 };
 export declare function createEscrow(client: xrpl.Client, payer: xrpl.Wallet, o: {
     destination: string;
-    amountXrp: string;
+    /** Legacy XRP path. Still accepted; mutually exclusive with a non-XRP `amount`. */
+    amountXrp?: string;
+    /** Typed amount: XRP drops, IOU, or MPT. Prefer this for TokenEscrow. */
+    amount?: EscrowAmount;
     condition: string;
     cancelAfterSec?: number;
+    /**
+     * Skip the IOU issuer / MPT issuance preflight. Default false: IOU createEscrow
+     * calls checkIssuerTokenEscrowSupport and refuses if lsfAllowTrustLineLocking is unset.
+     */
+    skipIssuerPreflight?: boolean;
 }): Promise<{
     hash: string;
     result: string;
@@ -383,6 +397,7 @@ export declare const XRPL_TESTNET_WSS = "wss://testnet.xrpl-labs.com";
 export declare const explorerTx: (h: string) => string;
 export * from './midnight-config.js';
 export * from './intent.js';
+export * from './escrow-amount.js';
 export * from './registry.js';
 export * from './strict-release.js';
 export * from './crypto-condition.js';

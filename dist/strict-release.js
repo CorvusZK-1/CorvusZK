@@ -18,7 +18,8 @@
  */
 import { preimageSha256 } from './crypto-condition.js';
 import * as xrpl from 'xrpl';
-import { normalizeIntentV2, intentHashV2 } from './intent.js';
+import { normalizeSettlementIntent, settlementIntentAmount, settlementIntentHash, } from './intent.js';
+import { escrowAmountsEqual, toXrplAmount } from './escrow-amount.js';
 import { RegistryConflict } from './registry.js';
 export const STRICT_TEMPLATES = ['eligibility_v2', 'eligibility_v3'];
 /** ADR-001: the only supported product mode. */
@@ -49,8 +50,8 @@ export async function inspectStrictReleasePolicy(o) {
     let intent;
     let hash;
     try {
-        intent = normalizeIntentV2(o.intent);
-        hash = intentHashV2(intent);
+        intent = normalizeSettlementIntent(o.intent);
+        hash = settlementIntentHash(intent);
     }
     catch (e) {
         return { ok: false, result: res('refused', 'malformed-intent: ' + e.message) };
@@ -95,13 +96,35 @@ export async function inspectStrictReleasePolicy(o) {
             escrowOwner: accountHex32(intent.owner),
             offerSequence: String(intent.offerSequence),
             escrowDestination: accountHex32(intent.destination),
+            ...(o.requireThresholdOnly ? { allowReveal: 'false' } : {}),
         },
     });
     if (outcome.status !== 'verified' || !outcome.evidence) {
         const map = { rejected: 'refused', unavailable: 'unavailable', pending: 'pending', expired: 'expired' };
         return { ok: false, result: res(map[outcome.status] ?? 'refused', 'midnight:' + outcome.reason) };
     }
+    if (o.requireThresholdOnly) {
+        const denied = thresholdOnlyDenial(template, outcome.evidence.ledger);
+        if (denied)
+            return { ok: false, result: res('refused', denied) };
+    }
     return { ok: true, intent, hash, ledger: outcome.evidence.ledger, nowSec, template };
+}
+/** Clear error codes when threshold-only mode is required. */
+export function thresholdOnlyDenial(template, ledger) {
+    if (template !== 'eligibility_v3') {
+        return 'threshold-only-required:eligibility_v3-required: eligibility_v2 still exposes reveal()';
+    }
+    if (ledger.allowReveal !== false) {
+        if (ledger.allowReveal === true) {
+            return 'threshold-only-required:reveal-still-allowed: deploy eligibility_v3 with allowReveal false';
+        }
+        return 'threshold-only-required:allowReveal-missing: this contract predates the immutable allowReveal flag; redeploy eligibility_v3 with allowReveal false';
+    }
+    if (ledger.preimageRevealed === true) {
+        return 'threshold-only-required:preimage-already-revealed';
+    }
+    return null;
 }
 /** Validated XRPL escrow must match the intent and sit inside its finish window. Null means ok. */
 export async function inspectXrplEscrow(client, intent, nowSec) {
@@ -131,7 +154,6 @@ export async function inspectXrplEscrow(client, intent, nowSec) {
     const want = {
         Account: intent.owner,
         Destination: intent.destination,
-        Amount: intent.amountDrops,
         Condition: intent.condition,
         CancelAfter: intent.cancelAfter,
         FinishAfter: intent.finishAfter ?? undefined,
@@ -141,6 +163,9 @@ export async function inspectXrplEscrow(client, intent, nowSec) {
         const got = key === 'Condition' && typeof node[key] === 'string' ? node[key].toUpperCase() : node[key];
         if (got !== v)
             return res('refused', `escrow-mismatch:${key}`);
+    }
+    if (!escrowAmountsEqual(node.Amount, toXrplAmount(settlementIntentAmount(intent)))) {
+        return res('refused', 'escrow-mismatch:Amount');
     }
     const rippleNow = nowSec - RIPPLE_EPOCH;
     if (rippleNow >= intent.cancelAfter)

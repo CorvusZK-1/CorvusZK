@@ -11,6 +11,7 @@ Each `ThresholdVerifier` releases its share only after it independently checks:
 - the IntentV2 is well formed, registered, unexpired, and bound to the named contract;
 - mainnet is refused (`mainnet-not-supported`);
 - strict Midnight verification succeeds against the integrator's policy with `proven === true`. Threshold verification does **not** require `preimageRevealed === true`, so the preimage can stay off the public Midnight ledger;
+- optional `requireThresholdOnly: true` requires `eligibility_v3` with immutable `allowReveal === false` and `preimageRevealed === false`. Error codes: `threshold-only-required:eligibility_v3-required`, `threshold-only-required:reveal-still-allowed`, `threshold-only-required:allowReveal-missing`, `threshold-only-required:preimage-already-revealed`;
 - the credential nullifier is present, and the verifier claims it for this intent before returning the share (a different intent that already owns the nullifier is refused);
 - the validated XRPL escrow matches the intent and is inside its finish window.
 
@@ -47,7 +48,7 @@ The demo prints transaction hashes and explorer links only. It does not print th
 
 This is a **k-of-n threshold trust model**. Release still needs at least `k` honest verifiers that will check the Midnight proof and the XRPL escrow, then hand over their shares.
 
-If a caller separately invokes `reveal()` on the eligibility contract, the preimage becomes public on Midnight and anyone can finish the XRPL escrow. That bypasses the quorum. Threshold release only keeps the preimage private when `reveal()` is not called.
+On contracts that still expose `reveal()` (eligibility_v2, and eligibility_v3 deployed with `allowReveal: true` or before 1.5.0), a separate `reveal()` call publishes the preimage on Midnight and anyone can finish the XRPL escrow. That bypasses the quorum. Deploy `eligibility_v3` with `allowReveal: false` and pass `requireThresholdOnly: true` so `reveal()` is refused on-chain and verifiers reject a ledger that still allows it. Threshold release keeps the preimage private when `reveal()` cannot run.
 
 Standard Shamir splitting assumes the initial dealer discards the preimage after creating the XRPL condition and distributing shares. If the dealer keeps a copy, that dealer can still finish the escrow alone. A dealer-less setup would need distributed preimage generation (MPC), which this module does not provide.
 
