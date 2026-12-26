@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CorvusZK — Proof-gated XRPL escrow for developers</title>
-  <meta name="description" content="Non-custodial TypeScript SDK and Compact contracts for privacy proofs that gate native XRPL escrows on Midnight + XRP Ledger. Current release corvuszk@1.3.0. Contracts are live on Midnight mainnet (unaudited, not for real value). The full escrow-release path is proven on Midnight Preview + XRPL testnet. Trusted-party release model." />
+  <meta name="description" content="Non-custodial TypeScript SDK and Compact contracts for privacy proofs that gate native XRPL escrows on Midnight + XRP Ledger. Current release corvuszk@1.4.0 adds optional k-of-n threshold preimage release. Contracts are live on Midnight mainnet (unaudited, not for real value). The full escrow-release path is proven on Midnight Preview + XRPL testnet. Trusted-party release model, with an optional k-of-n threshold trust model." />
   <meta name="theme-color" content="#0b1220" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1220'/%3E%3Cpath d='M18 40c6-14 22-22 28-10-8 2-14 8-18 18-4-4-8-6-10-8z' fill='%23c4a574'/%3E%3Ccircle cx='40' cy='22' r='3' fill='%23e8eef8'/%3E%3C/svg%3E" />
@@ -18,6 +18,7 @@
       </a>
       <nav>
         <a href="#what">What</a>
+        <a href="#threshold">1.4.0 threshold</a>
         <a href="#who">Who</a>
         <a href="#get">What you get</a>
         <a href="#live">Live status</a>
@@ -30,20 +31,22 @@
 
   <main>
     <section class="hero wrap">
-      <p class="eyebrow">Midnight + XRP Ledger · Developer toolkit · corvuszk@1.3.0</p>
+      <p class="eyebrow">Midnight + XRP Ledger · Developer toolkit · corvuszk@1.4.0</p>
       <h1>Prove a private fact.<br />Then release the escrow.</h1>
       <p class="lede">
         CorvusZK is a non-custodial TypeScript SDK and Compact contracts for
         <strong>proof-gated XRPL escrows</strong> — age over N, balance above X,
         “condition met,” or a one-time eligibility check — without holding anyone’s funds or keys.
         Release uses a trusted-party model: XRPL checks the crypto-condition, not the Midnight proof.
+        <strong>1.4.0</strong> adds optional k-of-n threshold preimage release.
       </p>
       <div class="cta-row">
         <a class="btn primary" href="#start">Try offline in 5 minutes</a>
+        <a class="btn ghost" href="#threshold">See 1.4.0 threshold release</a>
         <a class="btn ghost" href="demo/">Try it in your browser</a>
         <a class="btn ghost" href="#get">See what’s included</a>
       </div>
-      <p class="fine">Current release: <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.3.0</a> (23 Dec 2026). Four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (<code>mainnet-not-supported</code>). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet, including the 23 Dec 2026 <code>eligibility_v3</code> run. Earlier Preprod runs are kept as history. Not a bank. Not custodial.</p>
+      <p class="fine">Current release: <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.4.0</a> (25 Dec 2026). Four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (<code>mainnet-not-supported</code>). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet, including the 23 Dec 2026 <code>eligibility_v3</code> run. Earlier Preprod runs are kept as history. Not a bank. Not custodial.</p>
       <figure class="demo-video">
         <video controls playsinline preload="metadata" poster="media/corvuszk-demo-poster.jpg" width="1920" height="1080">
           <source src="media/corvuszk-demo.mp4" type="video/mp4" />
@@ -66,6 +69,33 @@
         <code>eligibility_v3</code> (merged in pull request #15, shipped in 1.3.0) uses the Compact standard library
         JubJub Schnorr verifier and a one-day block-time proof window (CZ-007). It is unaudited and awaiting outside
         cryptographic review. Simulation mode teaches the API offline; Midnight mode runs the real compiled circuits.
+        Optional k-of-n threshold release in 1.4.0 is described below.
+      </p>
+    </section>
+
+    <section id="threshold" class="wrap panel alt">
+      <h2>1.4.0: k-of-n threshold preimage release</h2>
+      <p>
+        Current release <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.4.0</a> (25 Dec 2026)
+        adds an optional k-of-n path so the XRPL <code>PREIMAGE-SHA-256</code> preimage is no longer held
+        by a single relay. Independent verifiers each hold a Shamir share of that preimage.
+        Each verifier checks Midnight proof eligibility without requiring public on-chain preimage revelation,
+        claims the credential before releasing a share, and <code>k</code> shares reconstruct the preimage
+        so the app can execute <code>EscrowFinish</code> on XRPL testnet.
+      </p>
+      <ul class="bullets">
+        <li>Guide: <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/threshold-release.md">docs/threshold-release.md</a></li>
+        <li>Runnable demo: <code>npm run example:threshold</code> (offline 2-of-3; Midnight prove without <code>reveal</code>)</li>
+        <li>Optional live XRPL testnet mode: <code>node examples/threshold-release-demo.mjs --live</code> (public faucet; Midnight check is simulated)</li>
+      </ul>
+      <p class="fine">
+        This is a <strong>k-of-n threshold release trust model</strong>. Unaudited. Testnet only.
+        The SDK refuses mainnet release (<code>mainnet-not-supported</code>).
+        Dealer/setup still matters: standard Shamir splitting assumes the dealer discards the preimage after splitting.
+        If the dealer keeps a copy, that dealer can still finish the escrow alone.
+        <code>k</code> colluding verifiers, or a separate on-chain <code>reveal()</code> call, still reveal the preimage
+        and bypass the quorum. XRPL still checks only the SHA-256 preimage, not the Midnight proof.
+        Not for real value.
       </p>
     </section>
 
@@ -91,12 +121,12 @@
         <div>
           <h3>Included</h3>
           <ul class="bullets">
-            <li>TypeScript SDK (<code>prove*</code>, escrow helpers, two backends) — <code>corvuszk@1.3.0</code></li>
+            <li>TypeScript SDK (<code>prove*</code>, escrow helpers, two backends, optional k-of-n threshold release) — <code>corvuszk@1.4.0</code></li>
             <li>Compact contracts + managed circuit artifacts, including <code>eligibility_v3</code></li>
             <li>Live Midnight Preview, mainnet, and historical Preprod addresses; Preview on-chain <code>submitOnChain</code></li>
-            <li>Offline demo, optional XRPL testnet demo, docs</li>
+            <li>Offline demo, optional XRPL testnet demo, threshold demo (<code>npm run example:threshold</code>), docs</li>
             <li>Apache-2.0 license</li>
-            <li>148/148 offline tests (<code>npm run test:offline</code>)</li>
+            <li>177/177 offline tests (<code>npm run test:offline</code>)</li>
           </ul>
         </div>
         <div>
@@ -193,6 +223,8 @@
         on Midnight Preview + XRPL testnet and, earlier, on Midnight Preprod + XRPL testnet, using free test tokens.
         This is a trusted-party release model: XRPL does not verify the Midnight proof itself
         (see the <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/README.md#security-model">README security model</a>).
+        Optional 1.4.0 k-of-n threshold release is still a threshold trust model: the dealer must discard the preimage,
+        and <code>k</code> colluding verifiers or an on-chain <code>reveal()</code> call still reveal it.
         <code>eligibility_v3</code> is unaudited and awaiting outside cryptographic review, including the known
         non-canonical <code>s + n</code> response and issuer key custody, rotation, and revocation.
         The v1/v2 eligibility issuer is a labeled mock.
@@ -206,11 +238,14 @@
 npm install &amp;&amp; npm run build
 npm run demo:offline
 npm run example:offline
+npm run example:threshold
 npm run test:offline</code></pre>
       <p>
         Source code (Apache-2.0):
         <a href="https://github.com/CorvusZK-1/CorvusZK">github.com/CorvusZK-1/CorvusZK</a>.
-        Current npm release: <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.3.0</a>.
+        Current npm release: <a href="https://www.npmjs.com/package/corvuszk">corvuszk@1.4.0</a>.
+        Threshold release guide:
+        <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/threshold-release.md">docs/threshold-release.md</a>.
       </p>
       <p>
         For live Midnight proofs, use Preview: set <code>MIDNIGHT_NETWORK=preview</code>
@@ -244,8 +279,8 @@ npm run test:offline</code></pre>
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>CorvusZK · Raven-minded privacy tooling · Apache-2.0 · corvuszk@1.3.0</p>
-      <p class="fine">Trusted-party release model. Unaudited. Not for real value. Mainnet release refused. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Domain: corvuszk.com</p>
+      <p>CorvusZK · Raven-minded privacy tooling · Apache-2.0 · corvuszk@1.4.0</p>
+      <p class="fine">Trusted-party release model, with optional k-of-n threshold release. Unaudited. Not for real value. Mainnet release refused. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Domain: corvuszk.com</p>
     </div>
   </footer>
 </body>

@@ -8,7 +8,7 @@ CorvusZK is a **developer toolkit**, not a bank product and not a custodial wall
 
 Funds never sit with CorvusZK. Secrets and fulfillments stay with the caller.
 
-Current release: `corvuszk@1.3.0`. All four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The eligibility contract already deployed on Midnight mainnet uses the insecure demo issuer and must not be used with real value ([SECURITY-NOTICE.md](../SECURITY-NOTICE.md)). `eligibility_v3` is on `main` and in 1.3.0; it is unaudited and awaiting outside cryptographic review. The full eligibility prove → reveal → XRPL EscrowFinish path has been proven on Midnight Preview + XRPL testnet (23 Dec 2026, merged `eligibility_v3`) and, earlier, on Midnight Preprod + XRPL testnet. Addresses and explorer links are in the [README deployed-contracts table](../README.md#deployed-contracts).
+Current release: `corvuszk@1.4.0`. 1.4.0 adds optional k-of-n threshold preimage release ([threshold-release.md](threshold-release.md), `npm run example:threshold`). This remains a k-of-n threshold trust model. All four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The eligibility contract already deployed on Midnight mainnet uses the insecure demo issuer and must not be used with real value ([SECURITY-NOTICE.md](../SECURITY-NOTICE.md)). `eligibility_v3` is on `main` and shipped in 1.3.0; it is unaudited and awaiting outside cryptographic review. The full eligibility prove → reveal → XRPL EscrowFinish path has been proven on Midnight Preview + XRPL testnet (23 Dec 2026, merged `eligibility_v3`) and, earlier, on Midnight Preprod + XRPL testnet. Addresses and explorer links are in the [README deployed-contracts table](../README.md#deployed-contracts).
 
 ## Before you use Midnight
 
@@ -29,9 +29,10 @@ Current release: `corvuszk@1.3.0`. All four original Compact contracts are live 
 ```bash
 npm install && npm run build
 npm run demo:offline
+npm run example:threshold
 ```
 
-Or copy [examples/escrow-offline.mjs](../examples/escrow-offline.mjs).
+Or copy [examples/escrow-offline.mjs](../examples/escrow-offline.mjs). The threshold demo is [examples/threshold-release-demo.mjs](../examples/threshold-release-demo.mjs).
 
 ## Step 2 — unit + XRPL testnet escrow
 
