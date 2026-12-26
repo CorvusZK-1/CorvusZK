@@ -1,4 +1,4 @@
-import { type IntentV2 } from './intent.js';
+import { type SettlementIntent } from './intent.js';
 import { type MemoryPolicyRegistry } from './registry.js';
 import type { ExpectedChainPolicy, VerificationOutcome } from './index.js';
 export type StrictReleaseStatus = 'settled' | 'already-settled' | 'refused' | 'unavailable' | 'pending' | 'expired' | 'reconcile';
@@ -25,7 +25,7 @@ export type StrictBackend = {
 };
 export type StrictReleaseInspectOk = {
     ok: true;
-    intent: IntentV2;
+    intent: SettlementIntent;
     hash: string;
     ledger: Record<string, unknown>;
     nowSec: number;
@@ -39,7 +39,7 @@ export type StrictReleaseInspectOpts = {
     client?: XrplLike;
     backend: StrictBackend;
     registry: MemoryPolicyRegistry;
-    intent: IntentV2;
+    intent: SettlementIntent;
     contractAddress: string;
     trustMode: TrustMode;
     now?: () => number;
@@ -49,14 +49,23 @@ export type StrictReleaseInspectOpts = {
      * Threshold release passes false so shares can be collected after `prove()` only.
      */
     requirePreimageRevealed?: boolean;
+    /**
+     * When true, require eligibility_v3 with immutable `allowReveal === false` and
+     * `preimageRevealed === false`. Closes the on-chain reveal() bypass of a k-of-n quorum.
+     * Default false so existing threshold callers keep working; institutional threshold
+     * release should pass true.
+     */
+    requireThresholdOnly?: boolean;
 };
 /**
  * Intent, registry, mainnet refusal, artifact id and strict Midnight verification.
  * Does not read a preimage, claim a credential, or touch XRPL.
  */
 export declare function inspectStrictReleasePolicy(o: StrictReleaseInspectOpts): Promise<StrictReleaseInspect>;
+/** Clear error codes when threshold-only mode is required. */
+export declare function thresholdOnlyDenial(template: StrictTemplate, ledger: Record<string, unknown>): string | null;
 /** Validated XRPL escrow must match the intent and sit inside its finish window. Null means ok. */
-export declare function inspectXrplEscrow(client: XrplLike, intent: IntentV2, nowSec: number): Promise<StrictReleaseResult | null>;
+export declare function inspectXrplEscrow(client: XrplLike, intent: SettlementIntent, nowSec: number): Promise<StrictReleaseResult | null>;
 /** True when the ledger nullifier is well-formed and not already bound to a different intent. */
 export declare function credentialAvailable(registry: MemoryPolicyRegistry, credentialNullifier: string, intentId: string): boolean;
 export declare function releaseStrict(o: {
@@ -66,7 +75,7 @@ export declare function releaseStrict(o: {
     };
     backend: StrictBackend;
     registry: MemoryPolicyRegistry;
-    intent: IntentV2;
+    intent: SettlementIntent;
     contractAddress: string;
     trustMode: TrustMode;
     now?: () => number;

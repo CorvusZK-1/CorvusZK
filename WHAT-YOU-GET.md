@@ -1,6 +1,6 @@
 # What's included (CorvusZK)
 
-Honest inventory of this toolkit as of **`corvuszk@1.4.0` (25 Dec 2026)**. Four original Compact contracts live on Midnight mainnet (13 Nov 2026). Midnight Preview is the live test network. Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet (including merged `eligibility_v3` on 23 Dec 2026) and, earlier, on Midnight Preprod + XRPL testnet. 1.4.0 adds optional k-of-n threshold preimage release. Apache-2.0. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Trusted-party release model, with an optional k-of-n threshold trust model.
+Honest inventory of this toolkit as of **`corvuszk@1.5.0` (26 Dec 2026)**. Four original Compact contracts live on Midnight mainnet (13 Nov 2026). Midnight Preview is the live test network. Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The full eligibility + XRPL escrow release path has been proven on Midnight Preview + XRPL testnet (including merged `eligibility_v3` on 23 Dec 2026) and, earlier, on Midnight Preprod + XRPL testnet. 1.5.0 adds TokenEscrow amounts and threshold-only `allowReveal: false`. 1.4.0 added optional k-of-n threshold preimage release. Apache-2.0. Not affiliated with Ripple, the XRPL Foundation, or the Midnight Foundation. Trusted-party release model, with an optional k-of-n threshold trust model.
 
 ## Included
 
@@ -14,7 +14,8 @@ Honest inventory of this toolkit as of **`corvuszk@1.4.0` (25 Dec 2026)**. Four 
 | Historical Midnight Preprod contracts (ledger 9, deployed 11–12 Nov 2026) | Addresses and tx hashes in `midnight/deployments.preprod.json` and the links below; ledger 8 history (3 Nov) under `ledger8History`. Blockfrost closes Preprod on 30 Dec 2026. |
 | Live Midnight **mainnet** contracts (13 Nov 2026) | All four contracts. Addresses and proof transactions in `midnight/deployments.mainnet.json` and the README deployed-contracts table. Unaudited. Not for real value. The mainnet `eligibility` instance is a demonstration only (mock issuer, no real XRPL escrow, no `reveal`). |
 | **On-chain submit from the SDK** | `MidnightBackend.submitOnChain` → `midnight/sdk-bridge.mjs` `submitCallTx` (bounded wallet sync; no redeploy) |
-| XRPL escrow helpers | Create crypto-condition escrow; finish only after a proof verifies |
+| XRPL escrow helpers | Create crypto-condition escrow for XRP or XLS-85 IOU/MPT amounts; finish only after a proof verifies. IOU create checks `lsfAllowTrustLineLocking`. |
+| eligibility_v3 spec | [docs/eligibility-v3-spec.md](docs/eligibility-v3-spec.md) — ledger, hashes, nullifiers, `s + n` note, threat model |
 | Docs | `docs/getting-started.md`, `docs/templates.md`, `docs/xrpl-escrow-flow.md`, `docs/threshold-release.md`, `docs/on-chain-submit.md`, `docs/proof-server.md`, `SECURITY.md`, this file, `README.md` |
 | Offline example | `examples/escrow-offline.mjs` (`npm run example:offline`) |
 | Threshold release demo | `examples/threshold-release-demo.mjs` (`npm run example:threshold`) — offline 2-of-3; `--live` uses the XRPL testnet faucet with a simulated Midnight check. Needs `(cd midnight && npm ci)` so `midnight/eligibility.mjs` can load the Compact runtime. |

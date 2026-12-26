@@ -337,6 +337,8 @@ export function eligibilityDeployArgs(o) {
     binding.offerSequence,
     binding.destination,
     ...(o.contractVersion === 2 || o.contractVersion === 3 ? [bytes32(o.intentHash)] : []),
+    // eligibility_v3: immutable allowReveal. Default true keeps the trusted-party reveal path.
+    ...(o.contractVersion === 3 ? [o.allowReveal !== false] : []),
   ];
 }
 
@@ -392,7 +394,8 @@ export async function runEligibility(o) {
     binding.owner,
     binding.offerSequence,
     binding.destination,
-    ...(v2 ? [bytes32(o.intentHash)] : [])
+    ...(v2 ? [bytes32(o.intentHash)] : []),
+    ...(o.contractVersion === 3 ? [o.allowReveal !== false] : [])
   );
   let state = initial.currentContractState;
   if (o.only !== 'reveal') {
@@ -426,6 +429,7 @@ export function publicLedger(ledger) {
     preimageRevealed: ledger.preimageRevealed === true,
     revealedPreimage: ledger.preimageRevealed ? hex(ledger.revealedPreimage) : null,
     ...(ledger.intentHash ? { intentHash: hex(ledger.intentHash), credentialNullifier: hex(ledger.credentialNullifier) } : {}),
+    ...(typeof ledger.allowReveal === 'boolean' ? { allowReveal: ledger.allowReveal === true } : {}),
   };
 }
 

@@ -2,6 +2,16 @@
 
 All dates are Pacific time. Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet and on Midnight Preview + XRPL testnet only.
 
+## 1.5.0 — 26 Dec 2026
+
+- XLS-85 `TokenEscrow` amounts in the TypeScript SDK. `createEscrow` still accepts `amountXrp` and also accepts a typed `EscrowAmount`: native XRP (`{ asset: 'XRP', drops }`), trust-line IOU (`{ asset: 'IOU', currency, issuer, value }`), or MPT (`{ asset: 'MPT', mpt_issuance_id, value }`). Condition / fulfillment stay PREIMAGE-SHA-256.
+- `checkIssuerTokenEscrowSupport` reads the IOU issuer `account_info` flags for `lsfAllowTrustLineLocking` (`0x40000000`, AccountSet `asfAllowTrustLineLocking` / SetFlag 17). IOU `createEscrow` runs that preflight unless `skipIssuerPreflight` is set. The error names RLUSD and other IOU issuers honestly: this SDK does not assume any issuer has enabled the flag. MPT create checks `lsfMPTCanEscrow` on the issuance.
+- IntentV2 XRP encoding and hashes are unchanged. IntentV3 (`corvuszk:intent:v3`) commits to the typed asset and amount. Strict release and XRPL escrow inspection accept IntentV2 or IntentV3. Mainnet stays refused (`mainnet-not-supported`).
+- `eligibility_v3` gains an immutable constructor/ledger flag `allowReveal`. When false, `reveal()` fails on-chain (`reveal disabled`), closing the 1.4.0 bypass where a separate `reveal()` published the preimage and skipped a k-of-n quorum. SDK deploy defaults `allowReveal` to true so the trusted-party reveal path still works. Threshold verifiers accept `requireThresholdOnly: true` and refuse with `threshold-only-required:*` if reveal is still allowed, the flag is missing (pre-1.5.0 deployments), or the preimage is already public.
+- Recompile note: `eligibility_v3` constructor now takes `allowReveal`. CI recompiles with Compact 0.36.0 and checks `midnight/managed/eligibility_v3`. Existing Preview deployments from 1.3.0/1.4.0 keep the old constructor and still expose `reveal()`.
+- Auditor spec: [docs/eligibility-v3-spec.md](docs/eligibility-v3-spec.md). Offline demo: `npm run example:token-escrow`.
+- Unaudited. Testnet only. Not for real value. Trusted-party release, with optional k-of-n threshold release. XRPL still checks only the SHA-256 preimage.
+
 ## 1.4.0 — 25 Dec 2026
 
 - Optional k-of-n threshold preimage release (pull request #30): Shamir sharing over GF(256) in `src/shamir.ts` with no new runtime dependencies, and independent verifiers in `src/threshold-release.ts`. The dealer splits the 32-byte XRPL `PREIMAGE-SHA-256` preimage; each verifier holds only its own share.

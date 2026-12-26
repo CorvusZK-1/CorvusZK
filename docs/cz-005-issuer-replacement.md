@@ -24,7 +24,8 @@ prove. Ed25519 remains the fallback if the outside review prefers it or a real i
   escrow, prove then reveal). The hand-rolled signature check is replaced by
   `jubjubSchnorrVerify<1>(credentialMessage(...), signature(), issuerKey)`. The message is
   `degradeToTransient(persistentHash("corvuszk:elig:v3", credentialType, subjectCommit, expiry))`, exported as a
-  pure circuit so the issuer signs exactly what the circuit checks.
+  pure circuit so the issuer signs exactly what the circuit checks. 1.5.0 adds constructor flag `allowReveal`;
+  when false, `reveal()` is refused. Spec: [eligibility-v3-spec.md](eligibility-v3-spec.md).
 - `midnight/eligibility.mjs`: `createIssuerV3`, `issueCredentialV3`, `verifyCredentialV3`, `credentialMessageV3`,
   and `runEligibility({ contractVersion: 3 })`.
 - `midnight/managed/eligibility_v3`: compiled artifacts (Compact 0.36.0), reproducible with
