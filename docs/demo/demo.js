@@ -1,157 +1,468 @@
-// CorvusZK /demo: replay of a real testnet run (12 Nov 2026, 2:55 AM PT). Static, no tracking, no wallets.
+// CorvusZK + Agent Ledger simulated testnet sandbox. Client-side only. No wallets, no backend.
 (function () {
   'use strict';
-  var MN = 'https://preprod.midnightexplorer.com';
-  var SUB = 'https://midnight-preprod.subscan.io/extrinsic/0x';
-  var XR = 'https://testnet.xrpl.org/transactions/';
-  var CONTRACT = 'b8a7935e586c31800fc0b424c4f7e83d274c62d8dab3b63b77708d569ba0c1f2';
 
-  // Receipts copied from the run log (eligibility-live-3679, `npm run live:eligibility`). Checked on the explorers.
-  var STEPS = [
-    { net: 'xrpl', title: 'Lock 20 test XRP in a native XRPL escrow',
-      text: 'The payer\'s own wallet creates an XRPL EscrowCreate with a crypto-condition. The XRP can only ever go to the escrow\'s fixed destination, and only with the matching release key, which the payer never receives. CorvusZK never holds the funds.',
-      tx: { type: 'EscrowCreate', hash: '593F1F56ED7AD8FB7C4C4DF7D78EF2DE41AC3DE085DC476BC30B348F350FAB41', where: 'ledger 22,265,838', result: 'tesSUCCESS', link: XR } },
-    { net: 'midnight', title: 'Deploy the eligibility contract on Midnight',
-      text: 'One small contract per escrow. It publicly fixes which issuer and credential type count, which XRPL escrow it guards, and a commitment (hash) of the release key, never the key itself.',
-      tx: { type: 'deploy', hash: '9de06ad93e116ffc249a4665702a07c0b316809604a5ceb154f78671f94f54c3', where: 'block 3,389,151', result: 'Success', link: MN + '/transactions/', fee: '3.61 tDUST (test token)' },
-      contract: true },
-    { net: 'midnight', title: 'Prove eligibility privately (zero-knowledge proof)',
-      text: 'The holder proves they have a valid signed credential from the issuer, without showing it. The proof server builds a zk-SNARK; Midnight checks it and records only "proven" plus a one-time nullifier so the same proof cannot be reused.',
-      tx: { type: 'prove', hash: '88a89d1df54979f400b991cf4b7e152dccacd18950cef3539af7d7f1611a3859', where: 'block 3,389,155', result: 'Success', link: MN + '/transactions/', fee: '0.26 tDUST' },
-      privacy: [['Stays private', 'the holder secret, the credential\'s expiry and the issuer\'s signature'], ['Public on chain', 'issuer public key, credential type, as-of date, which escrow, proven = true, a nullifier']] },
-    { net: 'midnight', title: 'Reveal the release key, only because the proof passed',
-      text: 'The contract only accepts the reveal after a successful proof, and only for the key that matches the commitment from step 2. The Midnight indexer then shows: found, proven, key revealed.',
-      tx: { type: 'reveal', hash: '0cb52d18a22d6c2dccc588f7668c732efa96eb18316e4425363a71a7e382d586', where: 'block 3,389,158', result: 'Success', link: MN + '/transactions/', fee: '0.26 tDUST' } },
-    { net: 'xrpl', title: 'Release the escrow on XRPL',
-      text: 'The destination submits EscrowFinish with the key read from Midnight. XRPL checks it against the condition from step 1 and pays out the 20 test XRP. About 88 seconds after step 1.',
-      tx: { type: 'EscrowFinish', hash: '194F5D8FD89AFF3E95ACC7A140D2ED2AB6129EA7E6A73A2C7A2A0BAE6634354C', where: 'ledger 22,265,859', result: 'tesSUCCESS', link: XR } }
+  var GENESIS = '0'.repeat(64);
+  var DISCLAIMER = 'Simulated sandbox output. Engineering mapping for review, not legal certification or compliance accreditation. Unaudited. Not for real value. mainnet-not-supported.';
+
+  var agents = [
+    { id: 'treasury', name: 'Treasury Payout Agent', role: 'Treasury operations', perTx: 2500, daily: 10000, spent: 1800, frozen: false, lastNonce: null },
+    { id: 'vendor', name: 'Vendor Settlement Agent', role: 'Vendor payouts', perTx: 800, daily: 4000, spent: 950, frozen: false, lastNonce: null },
+    { id: 'fx', name: 'FX Rebalance Agent', role: 'Automated settlement', perTx: 5000, daily: 12000, spent: 0, frozen: false, lastNonce: null }
   ];
-  var NEXT_LABELS = ['Start: lock the XRP →', 'Next: deploy on Midnight →', 'Next: prove privately →', 'Next: reveal the key →', 'Next: release the escrow →', 'Done ✓'];
+  var selectedId = 'treasury';
+  var globalFrozen = false;
+  var audit = [];
+  var seq = 0;
+  var nextAgent = 1;
 
   var $ = function (id) { return document.getElementById(id); };
-  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var short = function (h) { return h.slice(0, 10) + '…' + h.slice(-6); };
-  var netName = { xrpl: 'XRPL testnet', midnight: 'Midnight Preprod' };
-
-  function receiptHtml(s) {
-    var t = s.tx, rows = [];
-    rows.push('<div class="row"><span class="k">Transaction</span><span class="v">' + esc(t.type) + '</span></div>');
-    rows.push('<div class="row"><span class="k">Hash</span><a class="v" target="_blank" rel="noopener" href="' + t.link + t.hash + '" title="' + t.hash + '">' + short(t.hash) + ' ↗</a></div>');
-    rows.push('<div class="row"><span class="k">Included in</span><span class="v">' + esc(t.where) + '</span></div>');
-    rows.push('<div class="row"><span class="k">Result</span><span class="v ok">' + esc(t.result) + '</span></div>');
-    if (t.fee) rows.push('<div class="row"><span class="k">Network fee</span><span class="v">' + esc(t.fee) + '</span></div>');
-    if (s.net === 'midnight') rows.push('<div class="row"><span class="k">Also on</span><a class="v" target="_blank" rel="noopener" href="' + SUB + t.hash + '">Subscan ↗</a></div>');
-    if (s.contract) rows.push('<div class="row"><span class="k">Contract</span><a class="v" target="_blank" rel="noopener" href="' + MN + '/contracts/' + CONTRACT + '">' + short(CONTRACT) + ' ↗</a></div>');
-    var priv = s.privacy ? '<div class="privacy">' + s.privacy.map(function (p) { return '<div><b>' + esc(p[0]) + '</b>' + esc(p[1]) + '</div>'; }).join('') + '</div>' : '';
-    return '<div class="receipt">' + rows.join('') + priv + '</div>';
-  }
-
-  var list = $('steps');
-  list.innerHTML = STEPS.map(function (s, i) {
-    return '<li id="step' + i + '"><h3>' + esc(s.title) + '<span class="net ' + s.net + '">' + netName[s.net] + '</span></h3><p>' + esc(s.text) + '</p>' + receiptHtml(s) + '</li>';
-  }).join('');
-
-  var at = -1, busy = false;
-  function paint() {
-    STEPS.forEach(function (_, i) {
-      var li = $('step' + i);
-      li.classList.toggle('done', i < at || (at === STEPS.length - 1 && i === at));
-      li.classList.toggle('active', i === at && at < STEPS.length - 1);
+  var esc = function (s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
-    $('progressBar').style.width = ((at + 1) / STEPS.length * 100) + '%';
-    var finished = at >= STEPS.length - 1;
-    $('nextBtn').textContent = NEXT_LABELS[at + 1];
-    $('nextBtn').disabled = finished;
-    $('allBtn').hidden = finished;
-    $('resetBtn').hidden = at < 0;
-    $('doneNote').hidden = !finished;
-  }
-  function advance() {
-    if (busy || at >= STEPS.length - 1) return;
-    busy = true;
-    var btn = $('nextBtn'), label = NEXT_LABELS[at + 1].replace(/^(Start|Next): /, '').replace(' →', '');
-    btn.innerHTML = '<span class="spin"></span>' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + '…';
-    btn.disabled = true;
-    setTimeout(function () {
-      at++; busy = false; paint();
-      var li = $('step' + at); if (li.scrollIntoView) li.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 650);
-  }
-  $('nextBtn').addEventListener('click', advance);
-  $('allBtn').addEventListener('click', function () { at = STEPS.length - 1; paint(); });
-  $('resetBtn').addEventListener('click', function () { at = -1; paint(); window.scrollTo({ top: list.offsetTop - 140, behavior: 'smooth' }); });
-  paint();
+  };
+  var money = function (n) { return Number(n).toFixed(2); };
+  var short = function (h) { return h ? h.slice(0, 10) + '…' + h.slice(-6) : ''; };
 
-  // Receipt table
-  $('receiptRows').innerHTML = STEPS.map(function (s, i) {
-    return '<tr><td>' + (i + 1) + '. ' + esc(s.tx.type) + '</td><td>' + netName[s.net] + '</td><td class="mono"><a target="_blank" rel="noopener" href="' + s.tx.link + s.tx.hash + '" title="' + s.tx.hash + '">' + short(s.tx.hash) + ' ↗</a></td><td>' + esc(s.tx.where) + '</td><td class="ok">' + esc(s.tx.result) + '</td></tr>';
-  }).join('');
+  function selected() {
+    return agents.filter(function (a) { return a.id === selectedId; })[0] || agents[0];
+  }
 
-  // In-browser illustration of the age_over rule: birthYear + minAge <= asOfYear, with a salted commitment.
-  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
-  $('tryForm').addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var by = parseInt($('birthYear').value, 10), min = parseInt($('minAge').value, 10), asOf = parseInt($('asOf').value, 10);
-    if (!(by > 0 && min > 0 && asOf > 0)) return;
-    var salt = new Uint8Array(32); crypto.getRandomValues(salt);
-    var data = new Uint8Array(34); data.set(salt, 0); data[32] = (by >> 8) & 255; data[33] = by & 255;
-    var done = function (commit) {
-      var pass = by + min <= asOf;
-      $('privOut').innerHTML = '<dt>Birth year</dt><dd>' + by + '</dd><dt>Salt</dt><dd>' + hex(salt).slice(0, 24) + '…</dd>';
-      $('pubOut').innerHTML = '<dt>Claim</dt><dd>born ≥ ' + min + ' years before ' + asOf + '</dd><dt>Commitment</dt><dd>' + commit.slice(0, 24) + '…</dd><dt>proven</dt><dd class="' + (pass ? 'ok' : 'bad') + '">' + (pass ? 'true' : 'false (no proof exists)') + '</dd>';
-      var v = $('verdict');
-      v.className = 'verdict ' + (pass ? 'pass' : 'fail');
-      v.textContent = pass
-        ? 'Accepted. A verifier learns only that the rule holds for the committed birth year, not the year itself. On Midnight this is a zk-SNARK checked by the network; here it is a plain in-browser check for illustration.'
-        : 'Refused. The rule does not hold, so the real circuit\'s assertion fails and no proof can be made: nothing goes on chain and the escrow stays locked.';
-      $('tryOut').hidden = false;
+  function mappingFor(action) {
+    if (action === 'KILL_SWITCH' || action === 'AGENT_FROZEN') {
+      return { eu: 'Art. 12 record-keeping + human oversight event', nist: 'GOVERN / MANAGE incident control', aiuc: 'AIUC-1 emergency stop and operator control' };
+    }
+    if (action === 'LIMIT_CHANGE' || action === 'AGENT_CREATED') {
+      return { eu: 'Art. 12 automatic recording of system changes', nist: 'MAP / GOVERN policy configuration', aiuc: 'AIUC-1 permission and limit administration' };
+    }
+    if (action === 'SPEND_APPROVED') {
+      return { eu: 'Art. 12 automatic recording of events', nist: 'MEASURE / MANAGE transaction outcome', aiuc: 'AIUC-1 operational logging of agent actions' };
+    }
+    return { eu: 'Art. 12 automatic recording of refusals', nist: 'MEASURE / MANAGE policy refusal', aiuc: 'AIUC-1 blocked-action logging' };
+  }
+
+  function canonical(entry) {
+    return JSON.stringify({
+      seq: entry.seq,
+      at: entry.at,
+      action: entry.action,
+      agentId: entry.agentId,
+      agentName: entry.agentName,
+      result: entry.result,
+      code: entry.code,
+      detail: entry.detail,
+      amount: entry.amount,
+      prevHash: entry.prevHash
+    });
+  }
+
+  function hex(buf) {
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
+  }
+
+  function sha256(text) {
+    if (!(window.crypto && crypto.subtle && crypto.subtle.digest)) {
+      return Promise.reject(new Error('SHA-256 needs a secure browser context'));
+    }
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(hex);
+  }
+
+  function randomHex(bytes) {
+    var arr = new Uint8Array(bytes);
+    crypto.getRandomValues(arr);
+    return hex(arr);
+  }
+
+  function appendAudit(fields) {
+    var prevHash = audit.length ? audit[audit.length - 1].hash : GENESIS;
+    var entry = {
+      seq: ++seq,
+      at: new Date().toISOString(),
+      action: fields.action,
+      agentId: fields.agentId || '',
+      agentName: fields.agentName || '',
+      result: fields.result,
+      code: fields.code || '',
+      detail: fields.detail || '',
+      amount: fields.amount == null ? '' : money(fields.amount),
+      prevHash: prevHash,
+      hash: ''
     };
-    if (window.crypto && crypto.subtle) crypto.subtle.digest('SHA-256', data).then(function (d) { done(hex(d)); });
-    else done('(needs a secure https page)');
+    return sha256(canonical(entry)).then(function (hash) {
+      entry.hash = hash;
+      audit.push(entry);
+      renderAudit();
+      return entry;
+    });
+  }
+
+  function policyCheck(agent, amount) {
+    if (globalFrozen || agent.frozen) return { ok: false, code: 'AGENT_FROZEN', detail: 'Kill switch is on. Spend is blocked.' };
+    if (!(amount > 0)) return { ok: false, code: 'INVALID_AMOUNT', detail: 'Amount must be greater than zero.' };
+    if (amount > agent.perTx) return { ok: false, code: 'SPEND_LIMIT_EXCEEDED', detail: 'Amount exceeds the per-transaction limit of ' + money(agent.perTx) + ' test XRP.' };
+    if (agent.spent + amount > agent.daily) return { ok: false, code: 'SPEND_LIMIT_EXCEEDED', detail: 'Amount exceeds the remaining daily limit of ' + money(agent.daily - agent.spent) + ' test XRP.' };
+    return { ok: true, code: 'POLICY_OK', detail: 'Amount is within per-tx and daily limits, and the agent is active.' };
+  }
+
+  function renderAgents() {
+    $('agentGrid').innerHTML = agents.map(function (a) {
+      var pct = a.daily > 0 ? Math.min(100, (a.spent / a.daily) * 100) : 0;
+      var frozen = globalFrozen || a.frozen;
+      return '<article class="agent-card' + (a.id === selectedId ? ' selected' : '') + '" data-id="' + esc(a.id) + '">' +
+        '<h3>' + esc(a.name) + '</h3>' +
+        '<p class="role">' + esc(a.role) + '</p>' +
+        '<div class="status-row"><span class="pill ' + (frozen ? 'frozen' : 'active') + '">' + (frozen ? 'Frozen' : 'Active') + '</span>' +
+        '<span class="muted small">' + money(a.spent) + ' / ' + money(a.daily) + ' daily</span></div>' +
+        '<div class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
+        '<p class="spend-label">Daily spend progress</p>' +
+        '<div class="agent-meta">' +
+        '<label>Per-tx limit <input data-limit="perTx" data-id="' + esc(a.id) + '" type="number" min="1" step="1" value="' + esc(a.perTx) + '" /></label>' +
+        '<label>Daily spend limit <input data-limit="daily" data-id="' + esc(a.id) + '" type="number" min="1" step="1" value="' + esc(a.daily) + '" /></label>' +
+        '</div></article>';
+    }).join('');
+    var agent = selected();
+    $('selectedLabel').textContent = agent
+      ? 'Selected: ' + agent.name + ' · per-tx ' + money(agent.perTx) + ' · daily remaining ' + money(Math.max(0, agent.daily - agent.spent))
+      : 'Select an agent above.';
+    $('agentKillBtn').textContent = agent && agent.frozen ? 'Unfreeze selected agent' : 'Freeze selected agent';
+    $('globalKillBtn').textContent = globalFrozen ? 'Global kill switch: on' : 'Global kill switch: off';
+    $('globalKillBtn').classList.toggle('on', globalFrozen);
+    updateCustomLive();
+  }
+
+  function renderAudit() {
+    if (!audit.length) {
+      $('auditLog').innerHTML = '<li class="muted">No actions yet. Run a scenario to append the first hash-chained entry.</li>';
+      return;
+    }
+    $('auditLog').innerHTML = audit.map(function (e) {
+      return '<li data-seq="' + e.seq + '"><div class="top"><span class="action">' + esc(e.action) + '</span>' +
+        '<span class="' + (e.result === 'approved' ? 'ok' : e.result === 'refused' ? 'bad' : '') + '">' + esc(e.result) + (e.code ? ' · ' + esc(e.code) : '') + '</span></div>' +
+        '<p class="meta">#' + e.seq + ' · ' + esc(e.at) + ' · ' + esc(e.agentName || 'system') + (e.amount !== '' ? ' · ' + esc(e.amount) + ' test XRP' : '') + '</p>' +
+        '<p class="meta">' + esc(e.detail) + '</p>' +
+        '<p class="hashes">prev ' + short(e.prevHash) + ' → ' + short(e.hash) + '</p></li>';
+    }).join('');
+  }
+
+  function showResult(ok, title, rows) {
+    var box = $('resultBox');
+    box.hidden = false;
+    box.className = 'result ' + (ok ? 'pass' : 'fail');
+    box.innerHTML = '<h3>' + esc(title) + '</h3><dl>' + rows.map(function (r) {
+      return '<dt>' + esc(r[0]) + '</dt><dd class="' + (r[2] || '') + '">' + esc(r[1]) + '</dd>';
+    }).join('') + '</dl>';
+  }
+
+  function updateCustomLive() {
+    var agent = selected();
+    var amount = parseFloat($('customAmount').value);
+    var check = policyCheck(agent, amount);
+    var el = $('customLive');
+    el.className = 'live-check ' + (check.ok ? 'ok' : 'bad');
+    el.textContent = check.ok ? 'Live check: would approve. ' + check.detail : 'Live check: would refuse with ' + check.code + '. ' + check.detail;
+  }
+
+  function simulateApprove(agent, amount, nonce) {
+    var proofHash = randomHex(32);
+    var txHash = randomHex(32).toUpperCase();
+    agent.spent = Math.round((agent.spent + amount) * 100) / 100;
+    agent.lastNonce = nonce;
+    return appendAudit({
+      action: 'SPEND_APPROVED',
+      agentId: agent.id,
+      agentName: agent.name,
+      result: 'approved',
+      code: 'tesSUCCESS',
+      detail: 'Simulated Midnight ZK proof verified. Simulated XRPL testnet EscrowFinish tesSUCCESS. Proof ' + proofHash + '. Tx ' + txHash + '.',
+      amount: amount
+    }).then(function () {
+      renderAgents();
+      showResult(true, 'Valid spend simulated', [
+        ['Agent', agent.name],
+        ['Amount', money(amount) + ' test XRP'],
+        ['Midnight ZK proof', 'simulated verification passed'],
+        ['Simulated proof hash', proofHash],
+        ['XRPL testnet EscrowFinish', 'tesSUCCESS', 'ok'],
+        ['Simulated tx hash', txHash],
+        ['Daily spend', money(agent.spent) + ' / ' + money(agent.daily)]
+      ]);
+    });
+  }
+
+  function refuse(agent, action, code, detail, amount) {
+    return appendAudit({
+      action: action,
+      agentId: agent.id,
+      agentName: agent.name,
+      result: 'refused',
+      code: code,
+      detail: detail,
+      amount: amount
+    }).then(function () {
+      renderAgents();
+      showResult(false, 'Spend blocked', [
+        ['Agent', agent.name],
+        ['Amount', amount == null ? '—' : money(amount) + ' test XRP'],
+        ['Result', code, 'bad'],
+        ['Detail', detail]
+      ]);
+    });
+  }
+
+  function runValid() {
+    var agent = selected();
+    var amount = Math.min(100, agent.perTx, Math.max(0, agent.daily - agent.spent));
+    var check = policyCheck(agent, amount || 100);
+    if (!check.ok) return refuse(agent, check.code === 'AGENT_FROZEN' ? 'AGENT_FROZEN' : 'SPEND_REFUSED', check.code, check.detail, amount || 100);
+    return simulateApprove(agent, amount, randomHex(8));
+  }
+
+  function runOverspend() {
+    var agent = selected();
+    var amount = Math.max(agent.perTx, agent.daily - agent.spent) + 25;
+    var check = policyCheck(agent, amount);
+    if (check.code === 'AGENT_FROZEN') return refuse(agent, 'AGENT_FROZEN', 'AGENT_FROZEN', check.detail, amount);
+    return refuse(agent, 'SPEND_REFUSED', 'SPEND_LIMIT_EXCEEDED', check.detail || ('Amount ' + money(amount) + ' exceeds policy limits.'), amount);
+  }
+
+  function runReplay() {
+    var agent = selected();
+    var check = policyCheck(agent, 50);
+    if (check.code === 'AGENT_FROZEN') return refuse(agent, 'AGENT_FROZEN', 'AGENT_FROZEN', check.detail, 50);
+    if (!agent.lastNonce) {
+      return refuse(agent, 'SPEND_REFUSED', 'REPLAY_REJECTED', 'No prior approved nonce exists yet. Run Valid Spend first, then Replay reuses that nonce and is rejected.', 50);
+    }
+    return refuse(agent, 'SPEND_REFUSED', 'REPLAY_REJECTED', 'Nonce ' + agent.lastNonce + ' was already consumed by an earlier simulated approval.', 50);
+  }
+
+  function runExpiry() {
+    var agent = selected();
+    var check = policyCheck(agent, 50);
+    if (check.code === 'AGENT_FROZEN') return refuse(agent, 'AGENT_FROZEN', 'AGENT_FROZEN', check.detail, 50);
+    return refuse(agent, 'SPEND_REFUSED', 'CHAIN_TIME_EXPIRED', 'Simulated chain time is past the one-day proof window. The spend is refused before any escrow release.', 50);
+  }
+
+  function runCustom(ev) {
+    ev.preventDefault();
+    var agent = selected();
+    var amount = parseFloat($('customAmount').value);
+    var check = policyCheck(agent, amount);
+    if (!check.ok) {
+      var action = check.code === 'AGENT_FROZEN' ? 'AGENT_FROZEN' : 'SPEND_REFUSED';
+      return refuse(agent, action, check.code, check.detail, amount);
+    }
+    return simulateApprove(agent, amount, randomHex(8));
+  }
+
+  function download(filename, text, type) {
+    var blob = new Blob([text], { type: type });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function reportPayload() {
+    return {
+      disclaimer: DISCLAIMER,
+      generatedAt: new Date().toISOString(),
+      sandbox: 'corvuszk.com/demo simulated testnet sandbox',
+      mappingsNote: 'EU AI Act Art. 12, NIST AI RMF, and AIUC-1 fields are engineering mappings for review.',
+      globalFrozen: globalFrozen,
+      agents: agents.map(function (a) {
+        return { id: a.id, name: a.name, role: a.role, perTx: a.perTx, daily: a.daily, spent: a.spent, frozen: a.frozen || globalFrozen };
+      }),
+      audit: audit.map(function (e) {
+        var map = mappingFor(e.action);
+        return {
+          seq: e.seq, at: e.at, action: e.action, agentId: e.agentId, agentName: e.agentName,
+          result: e.result, code: e.code, detail: e.detail, amount: e.amount,
+          prevHash: e.prevHash, hash: e.hash,
+          euAiActArt12: map.eu, nistAiRmf: map.nist, aiuc1: map.aiuc,
+          disclaimer: DISCLAIMER
+        };
+      })
+    };
+  }
+
+  function csvEscape(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  $('agentGrid').addEventListener('click', function (ev) {
+    var card = ev.target.closest('.agent-card');
+    if (!card || ev.target.matches('input')) return;
+    selectedId = card.getAttribute('data-id');
+    renderAgents();
   });
 
-  // Live XRPL check from the visitor's browser (public JSON-RPC, CORS). Testnet servers prune old ledgers, so
-  // a "not found" here does not mean the transaction is gone; the explorer link keeps full history.
-  var RPCS = ['https://s.altnet.rippletest.net:51234/', 'https://clio.altnet.rippletest.net:51234/', 'https://testnet.xrpl-labs.com/'];
-  function rpcTx(url, hash) {
-    var ctl = window.AbortController ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
-    return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
-      body: JSON.stringify({ method: 'tx', params: [{ transaction: hash, binary: false }] }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { clearTimeout(timer); return j.result || {}; }, function (e) { clearTimeout(timer); throw e; });
-  }
-  function checkOne(hash) {
-    var i = 0, notFound = false;
-    function next() {
-      if (i >= RPCS.length) return Promise.resolve({ ok: false, notFound: notFound });
-      var url = RPCS[i++];
-      return rpcTx(url, hash).then(function (r) {
-        if (r.error === 'txnNotFound') { notFound = true; return next(); }
-        if (r.error) return next();
-        var tx = r.tx_json || r;
-        return { ok: true, server: url.replace(/^https:\/\//, '').replace(/\/$/, ''), type: tx.TransactionType, result: r.meta && r.meta.TransactionResult, validated: r.validated, ledger: r.ledger_index, when: r.close_time_iso };
-      }, function () { return next(); });
-    }
-    return next();
-  }
-  $('liveBtn').addEventListener('click', function () {
-    var btn = $('liveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Asking XRPL testnet…';
-    var targets = STEPS.filter(function (s) { return s.net === 'xrpl'; });
-    $('liveOut').innerHTML = '';
-    Promise.all(targets.map(function (s) { return checkOne(s.tx.hash); })).then(function (res) {
-      $('liveOut').innerHTML = res.map(function (r, k) {
-        var s = targets[k], link = '<a target="_blank" rel="noopener" href="' + XR + s.tx.hash + '">open in the XRPL testnet explorer ↗</a>';
-        if (r.ok) {
-          var when = r.when ? new Date(r.when).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-          return '<div class="item"><b>' + esc(r.type || s.tx.type) + '</b>: <span class="' + (r.result === 'tesSUCCESS' ? 'ok' : 'bad') + '">' + esc(r.result || 'unknown') + '</span>' +
-            (r.validated ? ', validated' : '') + ' in ledger ' + esc(r.ledger) + (when ? ' (' + esc(when) + ', your time)' : '') + '. Checked just now via ' + esc(r.server) + '. ' + link + '</div>';
-        }
-        return '<div class="item"><b>' + esc(s.tx.type) + '</b>: ' + (r.notFound
-          ? 'the public testnet servers your browser reached no longer keep this ledger (testnet nodes prune old history).'
-          : 'your browser could not reach a public XRPL testnet server (some networks block it).') + ' The full record is still public: ' + link + '</div>';
-      }).join('') + (res.every(function (r) { return r.ok && r.result === 'tesSUCCESS'; }) ? '<div class="item ok">Both checks passed: the escrow was created and later released with the key revealed on Midnight.</div>' : '');
-      btn.disabled = false; btn.textContent = 'Check again';
+  $('agentGrid').addEventListener('change', function (ev) {
+    var input = ev.target;
+    if (!input.matches('input[data-limit]')) return;
+    var agent = agents.filter(function (a) { return a.id === input.getAttribute('data-id'); })[0];
+    if (!agent) return;
+    var field = input.getAttribute('data-limit');
+    var next = parseFloat(input.value);
+    if (!(next > 0)) { renderAgents(); return; }
+    var prev = agent[field];
+    agent[field] = next;
+    selectedId = agent.id;
+    appendAudit({
+      action: 'LIMIT_CHANGE',
+      agentId: agent.id,
+      agentName: agent.name,
+      result: 'recorded',
+      code: field === 'perTx' ? 'PER_TX_LIMIT_UPDATED' : 'DAILY_LIMIT_UPDATED',
+      detail: (field === 'perTx' ? 'Per-tx' : 'Daily') + ' limit changed from ' + money(prev) + ' to ' + money(next) + ' test XRP.'
+    }).then(renderAgents);
+  });
+
+  $('addAgentForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var name = $('newName').value.trim();
+    var perTx = parseFloat($('newPerTx').value);
+    var daily = parseFloat($('newDaily').value);
+    if (!name || !(perTx > 0) || !(daily > 0)) return;
+    var agent = { id: 'custom-' + (nextAgent++), name: name, role: 'Added in this sandbox session', perTx: perTx, daily: daily, spent: 0, frozen: false, lastNonce: null };
+    agents.push(agent);
+    selectedId = agent.id;
+    $('addAgentForm').reset();
+    $('newPerTx').value = '500';
+    $('newDaily').value = '2000';
+    appendAudit({
+      action: 'AGENT_CREATED',
+      agentId: agent.id,
+      agentName: agent.name,
+      result: 'recorded',
+      code: 'DEMO_AGENT_ADDED',
+      detail: 'Demo agent created with per-tx ' + money(perTx) + ' and daily ' + money(daily) + ' test XRP.'
+    }).then(renderAgents);
+  });
+
+  document.querySelectorAll('[data-scenario]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var kind = btn.getAttribute('data-scenario');
+      if (kind === 'valid') runValid();
+      if (kind === 'overspend') runOverspend();
+      if (kind === 'replay') runReplay();
+      if (kind === 'expiry') runExpiry();
     });
+  });
+
+  $('customForm').addEventListener('submit', runCustom);
+  $('customAmount').addEventListener('input', updateCustomLive);
+
+  $('agentKillBtn').addEventListener('click', function () {
+    var agent = selected();
+    agent.frozen = !agent.frozen;
+    appendAudit({
+      action: 'KILL_SWITCH',
+      agentId: agent.id,
+      agentName: agent.name,
+      result: 'recorded',
+      code: agent.frozen ? 'AGENT_FROZEN' : 'AGENT_UNFROZEN',
+      detail: agent.frozen ? 'Per-agent kill switch froze this agent.' : 'Per-agent kill switch restored this agent.'
+    }).then(renderAgents);
+  });
+
+  $('globalKillBtn').addEventListener('click', function () {
+    globalFrozen = !globalFrozen;
+    appendAudit({
+      action: 'KILL_SWITCH',
+      agentId: '',
+      agentName: 'all agents',
+      result: 'recorded',
+      code: globalFrozen ? 'GLOBAL_FROZEN' : 'GLOBAL_UNFROZEN',
+      detail: globalFrozen ? 'Global kill switch froze every agent.' : 'Global kill switch restored agent spend, subject to each agent’s own freeze state.'
+    }).then(renderAgents);
+  });
+
+  $('auditLog').addEventListener('click', function (ev) {
+    var li = ev.target.closest('li[data-seq]');
+    if (!li) return;
+    var entry = audit.filter(function (e) { return String(e.seq) === li.getAttribute('data-seq'); })[0];
+    if (!entry) return;
+    Array.prototype.forEach.call($('auditLog').children, function (node) { node.classList.remove('selected'); });
+    li.classList.add('selected');
+    var map = mappingFor(entry.action);
+    $('inspectBox').hidden = false;
+    $('inspectBox').innerHTML = '<h3>Inspect entry #' + entry.seq + '</h3>' +
+      '<p class="muted small">Engineering mapping for review, not legal certification.</p>' +
+      '<pre>' + esc(JSON.stringify({
+        seq: entry.seq, at: entry.at, action: entry.action, agent: entry.agentName,
+        result: entry.result, code: entry.code, detail: entry.detail, amount: entry.amount,
+        prevHash: entry.prevHash, hash: entry.hash,
+        euAiActArt12: map.eu, nistAiRmf: map.nist, aiuc1: map.aiuc
+      }, null, 2)) + '</pre>';
+  });
+
+  $('verifyBtn').addEventListener('click', function () {
+    var out = $('verifyOut');
+    if (!audit.length) {
+      out.className = 'verify-out';
+      out.textContent = 'No entries yet. The empty chain starts at genesis ' + GENESIS + '.';
+      return;
+    }
+    var prev = GENESIS;
+    var i = 0;
+    function next() {
+      if (i >= audit.length) {
+        out.className = 'verify-out ok';
+        out.textContent = 'Chain intact. Recomputed ' + audit.length + ' SHA-256 entries from genesis. Last hash ' + short(audit[audit.length - 1].hash) + '.';
+        return;
+      }
+      var entry = audit[i];
+      if (entry.prevHash !== prev) {
+        out.className = 'verify-out bad';
+        out.textContent = 'Chain broken at entry #' + entry.seq + ': prevHash does not match the previous hash.';
+        return;
+      }
+      sha256(canonical(entry)).then(function (hash) {
+        if (hash !== entry.hash) {
+          out.className = 'verify-out bad';
+          out.textContent = 'Chain broken at entry #' + entry.seq + ': recomputed hash does not match.';
+          return;
+        }
+        prev = entry.hash;
+        i++;
+        next();
+      }).catch(function (err) {
+        out.className = 'verify-out bad';
+        out.textContent = err.message;
+      });
+    }
+    next();
+  });
+
+  $('jsonBtn').addEventListener('click', function () {
+    download('corvuszk-agent-ledger-sandbox-report.json', JSON.stringify(reportPayload(), null, 2), 'application/json');
+  });
+
+  $('csvBtn').addEventListener('click', function () {
+    var rows = [['seq', 'at', 'action', 'agent', 'result', 'code', 'amount', 'detail', 'prevHash', 'hash', 'eu_ai_act_art_12', 'nist_ai_rmf', 'aiuc_1', 'disclaimer']];
+    reportPayload().audit.forEach(function (e) {
+      rows.push([e.seq, e.at, e.action, e.agentName, e.result, e.code, e.amount, e.detail, e.prevHash, e.hash, e.euAiActArt12, e.nistAiRmf, e.aiuc1, e.disclaimer]);
+    });
+    download('corvuszk-agent-ledger-sandbox-report.csv', rows.map(function (r) { return r.map(csvEscape).join(','); }).join('\n'), 'text/csv');
+  });
+
+  appendAudit({
+    action: 'SANDBOX_READY',
+    agentId: '',
+    agentName: 'system',
+    result: 'recorded',
+    code: 'SIMULATED_TESTNET',
+    detail: 'Sandbox started with three pre-loaded demo agents. Simulated testnet data only.'
+  }).then(function () {
+    renderAgents();
+    renderAudit();
   });
 })();

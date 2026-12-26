@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Try CorvusZK: a proof-gated XRPL escrow, step by step</title>
-  <meta name="description" content="Walk through a historical CorvusZK run: XRP locked in an XRPL testnet escrow, a private eligibility proof on Midnight Preprod, then the escrow released. Every step links to the public block explorer. Later Preview runs, including eligibility_v3 in corvuszk@1.3.0, are on the homepage. Unaudited, not for real value. Nothing to install." />
+  <title>CorvusZK + Agent Ledger sandbox — simulated testnet</title>
+  <meta name="description" content="Interactive simulated testnet sandbox for CorvusZK and Agent Ledger. Spending limits, kill switch, hash-chained audit log, and sample compliance exports. Unaudited. Not for real value. mainnet-not-supported. No sign-up." />
   <meta name="theme-color" content="#0b1220" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="demo.css" />
@@ -18,129 +18,144 @@
         <span>CorvusZK</span>
       </a>
       <nav>
-        <a href="#walkthrough">Walkthrough</a>
-        <a href="#try">Try a private check</a>
-        <a href="#verify">Verify it</a>
+        <a href="../">Back to corvuszk.com</a>
+        <a href="#agents">Agents</a>
+        <a href="#scenarios">Scenarios</a>
+        <a href="#audit">Audit log</a>
+        <a href="#reports">Reports</a>
+        <a href="https://x.com/CoryRaven189236" target="_blank" rel="noopener noreferrer">@CoryRaven189236</a>
       </nav>
     </div>
   </header>
 
   <main>
     <section class="hero wrap demo-hero">
-      <p class="eyebrow">Interactive demo · historical Midnight Preprod + XRPL testnet replay</p>
-      <h1>Watch a private proof<br />release an XRPL escrow.</h1>
+      <p class="eyebrow">Interactive simulated testnet sandbox · no sign-up</p>
+      <h1>Click through agent spend controls<br />in about 60 seconds.</h1>
       <p class="lede">
-        Click through a real CorvusZK run, one step at a time. 20 test XRP were locked in a native XRPL escrow, a
-        zero-knowledge eligibility proof was made on Midnight, and only then was the escrow released. Every step links
-        to the public block explorer so you can check it yourself. Nothing to install, no wallet needed.
+        This page is a 100% client-side simulation of CorvusZK + Agent Ledger.
+        Pick an agent, try a spend, freeze it, then verify the hash-chained audit log.
+        Nothing leaves your browser. No wallet, no backend, no real funds.
       </p>
-      <figure class="demo-video">
-        <video controls playsinline preload="metadata" poster="../media/corvuszk-demo-poster.jpg" width="1920" height="1080">
-          <source src="../media/corvuszk-demo.mp4" type="video/mp4" />
-          Sorry, your browser can’t play this video. <a href="../media/corvuszk-demo.mp4">Download the 72-second demo</a>.
-        </video>
-        <figcaption>72-second demo: historical live run on Midnight Preprod + XRPL testnet</figcaption>
-      </figure>
       <div class="notice" role="note">
-        <strong>What you are looking at.</strong>
-        This is a replay of a live run recorded on <b>12 Nov 2026 at 2:55 AM PT</b> (88 seconds end to end).
-        Your browser does not create new transactions; the receipts are real and on public testnets.
-        This replay uses Midnight Preprod and XRPL testnet: test XRP and test DUST have no value.
-        The credential issuer in this run is a <b>MOCK</b> issuer for demonstration, not a real KYC provider.
-        The four original Compact contracts are also live on Midnight mainnet (unaudited, not for real value);
-        the mainnet eligibility instance is a demonstration only. The full prove → reveal →
-        EscrowFinish path has also been proven on Midnight Preview + XRPL testnet, including
-        <code>eligibility_v3</code> on 23 Dec 2026. See the <a href="../">homepage live status</a>.
+        <strong>Simulated testnet sandbox.</strong>
+        Unaudited. Not for real value. The SDK refuses mainnet release (<code>mainnet-not-supported</code>).
+        Midnight proofs and XRPL <code>EscrowFinish</code> results on this page are simulated.
+        Audit-trail mappings to EU AI Act Art. 12, NIST AI RMF, and AIUC-1 are engineering mappings for review.
+        They are not legal certification or compliance accreditation.
+        CorvusZK uses a trusted-party release model, with optional k-of-n threshold release.
+        XRPL checks the crypto-condition, not the Midnight proof.
+      </div>
+      <div class="cta-row">
+        <a class="btn ghost" href="../">Back to corvuszk.com</a>
+        <a class="btn ghost" href="replay/">Historical 12 Nov replay</a>
+        <a class="btn ghost" href="https://x.com/CoryRaven189236" target="_blank" rel="noopener noreferrer">Commercial licensing &amp; acquisition inquiries</a>
       </div>
     </section>
 
-    <section id="walkthrough" class="section wrap">
+    <section id="agents" class="section wrap">
       <div class="section-head">
-        <h2>The walkthrough</h2>
-        <div class="controls">
-          <button class="btn primary" id="nextBtn" type="button">Start: lock the XRP →</button>
-          <button class="btn ghost" id="allBtn" type="button">Show all steps</button>
-          <button class="btn ghost" id="resetBtn" type="button" hidden>Start over</button>
-        </div>
+        <h2>1. Demo agents</h2>
+        <p class="muted small">Select an agent, then edit its limits. Daily spend is simulated test XRP.</p>
       </div>
-      <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
-      <ol class="flow" id="steps"></ol>
-      <p class="muted small" id="doneNote" hidden>
-        That is the whole flow: the XRP could only move to the escrow's fixed destination, and only after the private
-        proof was accepted on Midnight. The payer never handed over the release key, and the person who proved
-        eligibility never showed their credential to anyone.
-      </p>
-    </section>
-
-    <section id="try" class="section wrap">
-      <h2>Try a private check yourself</h2>
-      <p class="muted">
-        CorvusZK's <code>age_over</code> template proves "born at least N years before year Y" without revealing the
-        birth year. Below, the same rule runs in your browser so you can see what stays private and what a verifier
-        sees. <b>This in-browser version is an illustration, not a zero-knowledge proof</b>: SHA-256 stands in for
-        Midnight's hash, and nothing leaves your device. The real circuit was
-        <a href="https://preprod.midnightexplorer.com/transactions/cdd140eefcb38622f05de9091fd75d39331ff1143d46893aa61bfdaa91b9e455" target="_blank" rel="noopener">proven on Midnight Preprod at 2:51 AM PT on 12 Nov 2026 ↗</a>.
-      </p>
-      <form class="try" id="tryForm" autocomplete="off">
-        <label>Birth year (private)<input id="birthYear" type="number" min="1900" max="2026" value="1990" required /></label>
-        <label>Minimum age (public)<input id="minAge" type="number" min="1" max="120" value="18" required /></label>
-        <label>As of year (public)<input id="asOf" type="number" min="1900" max="2100" value="2026" required /></label>
-        <button class="btn primary" type="submit">Run the check</button>
+      <div class="agent-grid" id="agentGrid"></div>
+      <form class="add-agent" id="addAgentForm" autocomplete="off">
+        <h3>Add Demo Agent</h3>
+        <label>Name <input id="newName" type="text" maxlength="48" placeholder="Ops Float Agent" required /></label>
+        <label>Per-tx limit <input id="newPerTx" type="number" min="1" step="1" value="500" required /></label>
+        <label>Daily spend limit <input id="newDaily" type="number" min="1" step="1" value="2000" required /></label>
+        <button class="btn primary" type="submit">Add Demo Agent</button>
       </form>
-      <div class="try-out" id="tryOut" hidden>
-        <div class="col private">
-          <h3>Stays with you</h3>
-          <dl id="privOut"></dl>
+    </section>
+
+    <section id="scenarios" class="section wrap">
+      <div class="section-head">
+        <h2>2. One-click test scenarios</h2>
+        <p class="muted small" id="selectedLabel">Select an agent above.</p>
+      </div>
+      <div class="scenario-grid">
+        <button class="scenario" type="button" data-scenario="valid">
+          <strong>Valid Spend</strong>
+          <span>Simulated Midnight ZK proof, then simulated XRPL testnet EscrowFinish (<code>tesSUCCESS</code>).</span>
+        </button>
+        <button class="scenario" type="button" data-scenario="overspend">
+          <strong>Overspend</strong>
+          <span>Attempts more than the per-tx or daily limit. Blocked with <code>SPEND_LIMIT_EXCEEDED</code>.</span>
+        </button>
+        <div class="scenario split">
+          <strong>Replay / Expiry</strong>
+          <span>Reuse a spent nonce, or present an expired chain-time window.</span>
+          <div class="controls">
+            <button class="btn ghost" type="button" data-scenario="replay">Replay</button>
+            <button class="btn ghost" type="button" data-scenario="expiry">Expiry</button>
+          </div>
         </div>
-        <div class="col public">
-          <h3>What a verifier sees</h3>
-          <dl id="pubOut"></dl>
-        </div>
-        <div class="verdict" id="verdict"></div>
+        <form class="scenario custom" id="customForm" autocomplete="off">
+          <strong>Custom Amount</strong>
+          <span>Checked live against per-tx limit, daily limit, and kill-switch state.</span>
+          <label>Amount (test XRP) <input id="customAmount" type="number" min="0" step="0.01" value="100" /></label>
+          <p class="live-check" id="customLive">Enter an amount to preview the policy check.</p>
+          <button class="btn primary" type="submit">Run custom amount</button>
+        </form>
+      </div>
+      <div class="result" id="resultBox" hidden></div>
+    </section>
+
+    <section id="kill" class="section wrap">
+      <div class="section-head">
+        <h2>3. Instant kill switch</h2>
+        <p class="muted small">Freeze takes effect immediately. Later spend attempts return <code>AGENT_FROZEN</code> and are written to the audit trail.</p>
+      </div>
+      <div class="kill-row">
+        <button class="btn ghost" type="button" id="agentKillBtn">Freeze selected agent</button>
+        <button class="btn ghost danger" type="button" id="globalKillBtn">Global kill switch: off</button>
       </div>
     </section>
 
-    <section id="verify" class="section wrap">
-      <h2>Verify it yourself</h2>
+    <section id="audit" class="section wrap">
+      <div class="section-head">
+        <h2>4. Live hash-chained audit log</h2>
+        <div class="controls">
+          <button class="btn primary" type="button" id="verifyBtn">Verify Chain</button>
+        </div>
+      </div>
+      <p class="muted small">Each entry stores <code>prevHash → hash</code> using the browser’s SHA-256 (<code>window.crypto.subtle.digest</code>). Click an entry to inspect it.</p>
+      <p class="verify-out" id="verifyOut" aria-live="polite">Chain not verified yet.</p>
+      <ol class="audit-log" id="auditLog"></ol>
+      <div class="inspect" id="inspectBox" hidden></div>
+    </section>
+
+    <section id="reports" class="section wrap">
+      <div class="section-head">
+        <h2>5. Sample compliance reports</h2>
+      </div>
       <p class="muted">
-        Check the XRPL side live from your browser. It asks a public XRPL testnet server for each transaction's
-        result. (Midnight transactions open in the Midnight Explorer; links are in each step above and in the table.)
+        Download a JSON or CSV snapshot of this sandbox session. Rows are mapped to EU AI Act Art. 12,
+        NIST AI RMF, and AIUC-1 controls as an engineering mapping for review.
+        Simulated sandbox output. Not legal certification.
       </p>
-      <button class="btn primary" id="liveBtn" type="button">Check the XRPL escrow live</button>
-      <div id="liveOut" class="live-out" aria-live="polite"></div>
-      <div class="table-scroll">
-        <table class="receipts">
-          <thead><tr><th>Step</th><th>Network</th><th>Transaction</th><th>Block / ledger</th><th>Result</th></tr></thead>
-          <tbody id="receiptRows"></tbody>
-        </table>
+      <div class="controls">
+        <button class="btn primary" type="button" id="jsonBtn">Download sample JSON</button>
+        <button class="btn ghost" type="button" id="csvBtn">Download sample CSV</button>
       </div>
-      <p class="muted small">
-        Honest limits: XRPL does not check the Midnight proof by itself. The escrow's release key is revealed on
-        Midnight only after the proof succeeds, and the party who created that key (here, the destination) is trusted
-        not to release early. The payer cannot. Unaudited. Not for real value. No customers yet.
-        This walkthrough is a historical Preprod + XRPL testnet replay; the four original Compact contracts are also live
-        on Midnight mainnet, where eligibility is a demonstration instance with a mock issuer.
-        The full prove → reveal → EscrowFinish path has also been proven on Midnight Preview + XRPL testnet.
-        This is a trusted-party release model. Unaudited. Not for real value. Mainnet release refused.
-        Details are in the <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/security-model.md" target="_blank" rel="noopener">security model</a>.
-      </p>
-    </section>
-
-    <section class="section wrap cta">
-      <h2>Want to build on it?</h2>
-      <p>
-        The toolkit is open source: TypeScript SDK, Compact templates and the script that produced this run
-        (<code>npm run live:eligibility</code>). <a href="https://github.com/CorvusZK-1/CorvusZK" target="_blank" rel="noopener">View on GitHub ↗</a>
-      </p>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="wrap muted small">CorvusZK · Testnet demo · Non-custodial: CorvusZK never holds keys or funds.</div>
+    <div class="wrap">
+      <p>CorvusZK + Agent Ledger · simulated testnet sandbox · <a href="../">corvuszk.com</a></p>
+      <p class="fine">
+        Unaudited. Not for real value. Mainnet release refused (<code>mainnet-not-supported</code>).
+        Trusted-party release model, with optional k-of-n threshold release.
+        Commercial licensing &amp; acquisition:
+        <a href="https://x.com/CoryRaven189236" target="_blank" rel="noopener noreferrer">@CoryRaven189236 on X</a>.
+      </p>
+    </div>
   </footer>
 
-  <noscript><div class="wrap notice">This walkthrough needs JavaScript. All receipts are also listed in the
-    <a href="https://github.com/CorvusZK-1/CorvusZK/tree/main/receipts">public receipts folder</a>.</div></noscript>
+  <noscript>
+    <div class="wrap notice">This sandbox needs JavaScript. It runs entirely in your browser with simulated testnet data.</div>
+  </noscript>
   <script src="demo.js"></script>
 </body>
 </html>
