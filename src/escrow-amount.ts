@@ -114,7 +114,12 @@ export function normalizeIouValue(v: unknown): string {
     fail('IOU value must be a canonical positive decimal string');
   }
   let out = v;
-  if (out.includes('.')) out = out.replace(/0+$/, '').replace(/\.$/, '');
+  if (out.includes('.')) {
+    let end = out.length;
+    while (end > 0 && out.charCodeAt(end - 1) === 48) end -= 1;
+    if (end > 0 && out.charCodeAt(end - 1) === 46) end -= 1;
+    out = out.slice(0, end);
+  }
   if (out === '0' || out === '') fail('IOU value must be positive');
   return out;
 }
