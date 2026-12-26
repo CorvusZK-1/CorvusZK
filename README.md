@@ -17,7 +17,7 @@
 
 ## Judge quick-start (5 minutes)
 
-1. **See it run (1 min, nothing to install).** [corvuszk.com/demo](https://corvuszk.com/demo/) steps through the live run of 12 Nov 2026 (ledger 9): XRPL escrow locked → eligibility contract deployed on Midnight Preprod → private `prove` → `reveal` → XRPL escrow released. Every step links to the public explorer. A [72-second video](https://corvuszk.com/) is on the homepage. The demo page is a replay of that recorded Preprod run, not a live wallet connection. Later Preview runs are in the receipts below.
+1. **See it run (1 min, nothing to install).** [corvuszk.com/demo](https://corvuszk.com/demo/) is a client-side simulated testnet sandbox for CorvusZK + Agent Ledger controls: spending limits, kill switch, hash-chained audit log, and sample compliance exports. No sign-up, no wallet, no real value. The historical 12 Nov 2026 Preprod + XRPL testnet replay (escrow locked → private `prove` → `reveal` → escrow released) is at [corvuszk.com/demo/replay](https://corvuszk.com/demo/replay/). A [72-second video](https://corvuszk.com/) is on the homepage. Later Preview runs are in the receipts below.
 2. **Run the contracts locally (3 min, Node 22.18+ or 24, no wallet, no tokens).**
    ```bash
    git clone https://github.com/CorvusZK-1/CorvusZK && cd CorvusZK
@@ -45,7 +45,7 @@
 | [`midnight/live-eligibility-v3.mjs`](midnight/live-eligibility-v3.mjs) | The `eligibility_v3` live script (`npm run live:eligibility-v3`); follows `MIDNIGHT_NETWORK` |
 | [`src/`](src/) | The TypeScript SDK (`MidnightBackend`, `LocalSimulationBackend`, XRPL escrow helpers, optional k-of-n threshold preimage release) |
 | [`test/`](test/) | `templates.test.mjs` (contract simulator tests), `eligibility.test.mjs`, `unit.test.mjs`, `xrpl.integration.test.mjs` (live XRPL testnet), plus adversarial and lifecycle suites |
-| [`docs/demo/`](docs/demo/) | The corvuszk.com/demo page |
+| [`docs/demo/`](docs/demo/) | The corvuszk.com/demo simulated sandbox; historical replay at [`docs/demo/replay/`](docs/demo/replay/) |
 
 ## Deployed contracts
 
@@ -123,7 +123,7 @@ Midnight splits each contract into private state, kept on the user's machine and
 | `MidnightBackend` (SDK) | Runs the compiled circuits locally (`local-circuits`), attaches Preview or Preprod addresses (`preview` / `preprod`), posts a `callTx` (`submitOnChain`), and deploys / calls / reads eligibility instances, including `contractVersion: 3`. |
 | `LocalSimulationBackend` | Ed25519-signed attestation for learning the API offline. **Not zero-knowledge.** |
 | Midnight mainnet | **Live for the four original contracts** on 13 Nov 2026. `condition`, `age_over`, and `balance_above` each have one proof call. Addresses and explorer links are in the table above and in [`midnight/deployments.mainnet.json`](midnight/deployments.mainnet.json). An `eligibility` instance was deployed later the same day with one `prove` call (placeholder XRPL accounts, no real escrow, no `reveal`). **That mainnet eligibility contract uses the insecure demo issuer and must not be used with real value.** See [SECURITY-NOTICE.md](SECURITY-NOTICE.md). The SDK refuses mainnet release (`mainnet-not-supported`). Unaudited. |
-| Frontend | [corvuszk.com/demo](https://corvuszk.com/demo/) replays the 12 Nov Preprod run with explorer links and live XRPL lookups. A wallet-connected live page is not built yet. |
+| Frontend | [corvuszk.com/demo](https://corvuszk.com/demo/) is a client-side simulated testnet sandbox. The 12 Nov Preprod replay with explorer links and live XRPL lookups is at [corvuszk.com/demo/replay](https://corvuszk.com/demo/replay/). A wallet-connected live page is not built yet. |
 | Users / revenue | None yet. |
 
 ## Security model

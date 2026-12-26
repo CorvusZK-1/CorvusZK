@@ -17,6 +17,7 @@
         <span>CorvusZK</span>
       </a>
       <nav>
+        <a href="#institutions">Institutions</a>
         <a href="#what">What</a>
         <a href="#threshold">1.4.0 threshold</a>
         <a href="#who">Who</a>
@@ -54,6 +55,56 @@
         </video>
         <figcaption>72-second demo: historical live run on Midnight Preprod + XRPL testnet (12 Nov 2026)</figcaption>
       </figure>
+    </section>
+
+    <section id="institutions" class="wrap panel">
+      <p class="eyebrow">For institutions · CorvusZK + Agent Ledger</p>
+      <h2>Spending limits, private checks, and an emergency stop before agents move funds</h2>
+      <p>
+        Organizations want AI agents to handle treasury operations, vendor payouts, and automated settlement.
+        Compliance, risk, and security teams still need hard spending limits, verifiable privacy,
+        tamper-evident audit trails, and an instant emergency stop before they can sign off.
+      </p>
+      <p>
+        CorvusZK and Agent Ledger cover that control path together. Agent Ledger is the private control plane
+        that sets the rules and records what happened. CorvusZK is the open-source privacy lock that checks
+        policy with Midnight zero-knowledge proofs before native XRPL escrow can be released.
+        Release stays a trusted-party model, with optional k-of-n threshold release.
+      </p>
+      <div class="grid two">
+        <div>
+          <h3>Agent Ledger (Private Control Plane)</h3>
+          <p>
+            Sets per-agent spending caps and permissions, logs every action in a tamper-evident audit trail
+            mapped to EU AI Act Art. 12, NIST AI RMF, and AIUC-1 controls, and gives operators an instant kill switch.
+          </p>
+        </div>
+        <div>
+          <h3>CorvusZK (Open-Source Privacy Lock)</h3>
+          <p>
+            Uses Midnight zero-knowledge proofs to verify an agent followed policy before releasing native XRPL escrow,
+            without exposing private institutional data on-chain.
+          </p>
+        </div>
+      </div>
+      <div class="cta-row">
+        <a class="btn primary" href="./demo/">Try the Interactive Sandbox Demo</a>
+        <a class="btn ghost" href="https://x.com/CoryRaven189236" target="_blank" rel="noopener noreferrer">Commercial licensing &amp; acquisition inquiries</a>
+      </div>
+      <p class="fine">
+        Simulated testnet sandbox. No sign-up required.
+        Commercial contact: <a href="https://x.com/CoryRaven189236" target="_blank" rel="noopener noreferrer">@CoryRaven189236 on X</a>.
+      </p>
+      <div class="notice" role="note">
+        <strong>Honest limits.</strong>
+        Testnet only. Unaudited. Not for real value.
+        The SDK refuses mainnet release (<code>mainnet-not-supported</code>).
+        The interactive sandbox uses simulated testnet data.
+        Audit-trail mappings to EU AI Act Art. 12, NIST AI RMF, and AIUC-1 are engineering mappings for review.
+        They are not legal certification or compliance accreditation.
+        CorvusZK uses a trusted-party release model, with optional k-of-n threshold release.
+        XRPL checks the crypto-condition, not the Midnight proof.
+      </div>
     </section>
 
     <section id="what" class="wrap panel">
@@ -211,7 +262,7 @@
         On <strong>12 Nov 2026</strong> (2:55 AM PT) the full eligibility flow also ran live on ledger 9: 20 test XRP
         locked in an XRPL testnet escrow, the eligibility contract deployed on Preprod, a private <code>prove</code>,
         then <code>reveal</code>, then the XRPL escrow released (<code>tesSUCCESS</code>) about 88 seconds after it was locked.
-        <a href="demo/">Step through that historical run</a>.
+        <a href="demo/replay/">Step through that historical run</a>.
       </p>
       <ul class="bullets">
         <li><a href="https://preprod.midnightexplorer.com/transactions/88a89d1df54979f400b991cf4b7e152dccacd18950cef3539af7d7f1611a3859">Eligibility <code>prove</code> transaction</a></li>
