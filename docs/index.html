@@ -119,8 +119,11 @@
           <p>
             <strong>New in 1.6.0:</strong> Compact toolchain 0.37.0, compact-runtime 0.22.0, Midnight.js 6.0.0,
             Ledger 9, and proof server 9.0.2. The six Compact contracts were recompiled and the committed
-            artifacts regenerated. Circuit artifact IDs change; a pending 1.5.x testnet intent must settle
-            on 1.5.x or be redeployed. Midnight.js 6 refuses contracts compiled with Compact 0.36.0.
+            artifacts regenerated. A recompile can change circuit artifact IDs in general, but this
+            0.37.0 recompile left the committed verifier keys for all six contracts unchanged, so
+            <code>circuitArtifactId</code> values match 1.5.0. Existing on-chain deployments still need
+            the 0.37.0 artifacts before Midnight.js 6 will attach. Midnight.js 6 refuses contracts
+            compiled with Compact 0.36.0.
           </p>
           <p>
             A live Midnight Preview + XRPL testnet run passed on 29 Dec 2026. Unaudited. Testnet only.
@@ -310,8 +313,10 @@
         Blockfrost closes Midnight Preprod on 30 Dec 2026.
         Current release <code>corvuszk@1.6.0</code> matches the Midnight support matrix: Compact toolchain 0.37.0
         (language 0.29.0), compact-runtime 0.22.0, Midnight.js 6.0.0, Ledger 9, and proof server 9.0.2.
-        Midnight.js 6 refuses contracts compiled with Compact 0.36.0. Circuit artifact IDs change with the
-        1.6.0 recompile; a pending 1.5.x testnet intent must settle on 1.5.x or be redeployed.
+        Midnight.js 6 refuses contracts compiled with Compact 0.36.0. A recompile can change circuit
+        artifact IDs in general, but this 0.37.0 recompile left the committed verifier keys for all six
+        contracts unchanged, so <code>circuitArtifactId</code> values match 1.5.0. Existing on-chain
+        deployments still need the 0.37.0 artifacts before Midnight.js 6 will attach.
         Unaudited. Not for real value. The SDK refuses mainnet release (<code>mainnet-not-supported</code>).
       </p>
       <p>
