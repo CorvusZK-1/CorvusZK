@@ -1,6 +1,6 @@
 # The four Compact contracts, in plain words
 
-Each contract is a small Midnight smart contract written in Compact 0.36.0 (`contracts/*.compact`).
+Each contract is a small Midnight smart contract written in Compact 0.37.0 (`contracts/*.compact`; language 0.29.0, compact-runtime 0.22.0).
 The pattern is always the same:
 
 1. **Set up (public):** someone deploys the contract with a public rule (for example "18 or older as of 2026") and a *commitment*, a fingerprint of the private fact made with a random salt. The fingerprint reveals nothing by itself.
@@ -29,7 +29,7 @@ Use it to gate a payment on a private yes/no from a named attester (a courier, a
 - Use: proof of funds for a deal, allow-lists, credit-style checks, without showing the real number.
 
 ## eligibility — mock issuer, one escrow
-`contracts/eligibility.compact` is separate from the three templates above. A labeled in-process issuer signs a commitment to a holder secret with Schnorr on Compact's embedded curve (written for toolchain 0.31.1, now compiled with Compact 0.36.0; 96-bit demo scalars). The circuit checks that signature and `expiry >= asOf`, then records one use. The public nullifier is bound to the holder secret, credential type, XRPL owner, offer sequence, destination, and the preimage commitment. `reveal()` writes the XRPL preimage only after `prove()` has succeeded once.
+`contracts/eligibility.compact` is separate from the three templates above. A labeled in-process issuer signs a commitment to a holder secret with Schnorr on Compact's embedded curve (written for toolchain 0.31.1, now compiled with Compact 0.37.0; 96-bit demo scalars). The circuit checks that signature and `expiry >= asOf`, then records one use. The public nullifier is bound to the holder secret, credential type, XRPL owner, offer sequence, destination, and the preimage commitment. `reveal()` writes the XRPL preimage only after `prove()` has succeeded once.
 
 `contracts/eligibility_v3.compact` is the 1.3.0 replacement path: Compact standard library JubJub Schnorr (CZ-005) and a one-day block-time proof window (CZ-007). 1.5.0 adds immutable `allowReveal`; when false, `reveal()` is refused. Spec: [eligibility-v3-spec.md](eligibility-v3-spec.md). It is merged on `main`, unaudited, and awaiting outside cryptographic review. The demo v1/v2 issuer remains insecure.
 

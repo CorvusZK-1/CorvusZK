@@ -23,7 +23,7 @@ export MIDNIGHT_PROOF_SERVER=http://localhost:6300
 
 ## Notes
 
-- Version **9.0.2** (Midnight ledger 9; the scripts accept any 9.x) matches the pinned Midnight packages (Wallet SDK 2.0.0, Midnight.js 5.0.0) under `midnight/package.json`.
+- Version **9.0.2** (Midnight ledger 9; the scripts accept any 9.x) matches the pinned Midnight packages (Wallet SDK 2.0.1, Midnight.js 6.0.0, Compact 0.37.0, compact-runtime 0.22.0) under `midnight/package.json`.
 - No paid cloud host is required for development. Do not put production private witnesses through a server you do not control.
 - CorvusZK does not purchase or operate a hosted relay for you in this package.
 

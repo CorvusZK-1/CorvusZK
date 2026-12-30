@@ -11,7 +11,7 @@ verify) and `@midnight-ntwrk/compact-runtime` (off-chain sign).
 
 | Option | In-circuit verify | Off-chain signer | Notes |
 | --- | --- | --- | --- |
-| **JubJub Schnorr** (chosen first) | `jubjubSchnorrVerify` (stdlib, ledger 9, toolchain 0.34+) | `jubjubSchnorrSign`, `sampleJubjubSchnorrSk`, `jubjubSchnorrVerifyingKey` (compact-runtime 0.21) | Native embedded curve, Poseidon challenge. Rejects the identity key. Measured: `prove` proving key 49 MB vs 99 MB for the demo v2 circuit. |
+| **JubJub Schnorr** (chosen first) | `jubjubSchnorrVerify` (stdlib, ledger 9, toolchain 0.34+) | `jubjubSchnorrSign`, `sampleJubjubSchnorrSk`, `jubjubSchnorrVerifyingKey` (compact-runtime 0.22) | Native embedded curve, Poseidon challenge. Rejects the identity key. Measured: `prove` proving key 49 MB vs 99 MB for the demo v2 circuit. |
 | Ed25519 | `ed25519Verify` (stdlib, toolchain 0.35+) | Node `crypto.sign` (OpenSSL) | Most standard off-chain tooling and HSM support. SHA-512 runs in-circuit, so proving cost is expected to be much higher; not yet measured. |
 | ECDSA P-256 | `secp256r1EcdsaVerify` | WebAuthn / HSM / Node | Fits passkey or cloud-KMS issuers. Not measured. |
 
@@ -28,7 +28,7 @@ prove. Ed25519 remains the fallback if the outside review prefers it or a real i
   when false, `reveal()` is refused. Spec: [eligibility-v3-spec.md](eligibility-v3-spec.md).
 - `midnight/eligibility.mjs`: `createIssuerV3`, `issueCredentialV3`, `verifyCredentialV3`, `credentialMessageV3`,
   and `runEligibility({ contractVersion: 3 })`.
-- `midnight/managed/eligibility_v3`: compiled artifacts (Compact 0.36.0), reproducible with
+- `midnight/managed/eligibility_v3`: compiled artifacts (Compact 0.37.0), reproducible with
   `scripts/compile-contracts.sh --check`.
 - `test/adversarial/cz005-v3-signature.test.mjs`: valid credential proves; refused when the issuer key, expiry,
   credential type, holder, response or announcement is changed, when the signature is missing, or when the issuer

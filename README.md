@@ -5,7 +5,7 @@ This project is built on the Midnight Network.
 [![CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/corvuszk.svg)](https://www.npmjs.com/package/corvuszk)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Compact 0.36.0](https://img.shields.io/badge/Compact-0.36.0-6f42c1)
+![Compact 0.37.0](https://img.shields.io/badge/Compact-0.37.0-6f42c1)
 ![Midnight Preview ledger 9](https://img.shields.io/badge/Midnight-Preview%20ledger%209-222)
 ![Midnight Preprod ledger 9 (history)](https://img.shields.io/badge/Midnight-Preprod%20ledger%209%20(history)-lightgrey)
 ![Midnight Mainnet](https://img.shields.io/badge/Midnight-Mainnet-0a7)
@@ -31,7 +31,7 @@ This project is built on the Midnight Network.
    npm run example:threshold    # 2-of-3 threshold shares; one verifier offline; offline simulated XRPL
    npm run example:token-escrow # offline IOU/MPT TokenEscrow amounts, issuer flag check, Midnight v3 prove
    ```
-3. **Recompile the contracts (1 min).** With the [Compact toolchain](https://docs.midnight.network/) installed: `compact update 0.36.0 && npm run compile:check`. It compiles all six contracts (`condition`, `age_over`, `balance_above`, `eligibility`, `eligibility_v2`, `eligibility_v3`) and checks the output matches the committed `midnight/managed/` artifacts byte for byte. [CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml) does the same on every push.
+3. **Recompile the contracts (1 min).** With the [Compact toolchain](https://docs.midnight.network/) installed: `compact update 0.37.0 && npm run compile:check`. It compiles all six contracts (`condition`, `age_over`, `balance_above`, `eligibility`, `eligibility_v2`, `eligibility_v3`) and checks the output matches the committed `midnight/managed/` artifacts byte for byte. [CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml) does the same on every push. The current stack is Compact toolchain 0.37.0 (language 0.29.0), `@midnight-ntwrk/compact-runtime` 0.22.0, Midnight.js 6.0.0, Ledger 9, and proof server 9.0.2. Midnight.js 6 refuses contracts compiled with Compact 0.36.0. A recompile can change circuit artifact IDs; pending intents from earlier versions must settle on the old version or be redeployed.
 4. **Check the chain evidence.** The [deployed contracts table](#deployed-contracts) links every address and proof transaction.
 5. **Read the limits.** [Security model](#security-model): what XRPL does and does not enforce, and who must be trusted.
 
@@ -119,7 +119,7 @@ Midnight splits each contract into private state, kept on the user's machine and
 
 | Part | State |
 |---|---|
-| Compact contracts | Compile with Compact 0.36.0 (language 0.28.0, compact-runtime 0.21.0, ledger 9). CI recompiles them and checks the committed artifacts match. `eligibility_v3` is on `main` (shipped in 1.3.0). 1.5.0 adds constructor flag `allowReveal`; recompile and redeploy to use threshold-only mode. |
+| Compact contracts | Compile with Compact 0.37.0 (language 0.29.0, compact-runtime 0.22.0, ledger 9). Midnight.js 6.0.0, Wallet SDK 2.0.1, and proof server 9.0.2 match the Midnight support matrix. CI recompiles them and checks the committed artifacts match. `eligibility_v3` is on `main` (shipped in 1.3.0). 1.5.0 adds constructor flag `allowReveal`; recompile and redeploy to use threshold-only mode. A recompile can change circuit artifact IDs; pending intents from earlier versions must settle on the old version or be redeployed. This 0.37.0 recompile left the committed verifier keys unchanged. |
 | Eligibility + XRPL escrow release | **Ran live on Midnight Preview + XRPL testnet on 23 Dec 2026** with merged `eligibility_v3` (receipts above). Earlier Preview run on 2 Dec 2026 used a draft of that contract. First Preprod ledger 9 run was 12 Nov 2026; first ledger 8 run was 6 Nov 2026. Preprod receipts are history. The v1/v2 issuer is a labeled **mock**, not a regulated KYC provider and not an XRPL Credential (XLS-70) object. |
 | `condition`, `age_over`, `balance_above` | Deployed on Preview ledger 9 on 2 Dec 2026, one proof call each. Historical Preprod deploys: 11 Nov 2026, one proof call each (`age_over` proved again on 12 Nov). Deployed on Midnight mainnet on 13 Nov 2026, one proof call each. |
 | Tests | `npm run test:offline` runs **191/191** tests (SDK units, TokenEscrow / IntentV3, Shamir/threshold release, eligibility circuit, simulator tests, adversarial, payment lifecycle for v2 and v3). The live XRPL testnet escrow test runs as a separate best-effort CI job because it depends on the public faucet. CI does not run live Midnight transactions (that needs a funded wallet and a proof server). |

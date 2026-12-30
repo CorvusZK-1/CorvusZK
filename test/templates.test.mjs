@@ -2,8 +2,8 @@
 // balance_above), plus the eligibility contract driven through the typed
 // witnesses in midnight/witnesses.ts.
 //
-// These run the compiled Compact 0.36.0 circuits locally with compact-runtime
-// 0.21.0 (the same JavaScript the proof server and Preprod use). They check
+// These run the compiled Compact 0.37.0 circuits locally with compact-runtime
+// 0.22.0 (the same JavaScript the proof server and Preview use). They check
 // constraints and ledger updates. They do not produce a zero-knowledge proof
 // and they do not touch any network or wallet.
 //
@@ -36,7 +36,7 @@ async function deploy(m, witnesses, privateState, ...args) {
 
 /** Call one circuit against a contract state with a given private state. Returns the new public ledger. */
 async function call(m, C, contractState, privateState, circuit) {
-  const addr = rt.dummyContractAddress();
+  const addr = typeof rt.canonicalContractAddress === 'function' ? rt.canonicalContractAddress(rt.dummyContractAddress()) : rt.dummyContractAddress();
   const ctx = rt.createCircuitContext({ circuitId: circuit, contractAddress: addr, coinPublicKeyOrZswapState: ZERO_KEY, contractState, privateState });
   const r = await C.circuits[circuit](ctx);
   const state = r.context.queryContexts[addr].state;

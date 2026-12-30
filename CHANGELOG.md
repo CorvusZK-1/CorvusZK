@@ -2,6 +2,16 @@
 
 All dates are Pacific time. Unaudited. Not for real value. The full eligibility + XRPL escrow release path has been proven on Midnight Preprod + XRPL testnet and on Midnight Preview + XRPL testnet only.
 
+## Unreleased / 1.6.0-candidate
+
+- Upgraded the Midnight stack to the 4 Dec 2026 support matrix: Compact toolchain 0.37.0 (language 0.29.0), `@midnight-ntwrk/compact-runtime` 0.22.0, `@midnightntwrk/compact-js` 6.1.0, `@midnightntwrk/platform-js` 4.0.0, Midnight.js 6.0.0 (`@midnightntwrk/midnight-js*`), testkit-js 6.0.0, Wallet SDK 2.0.1, `@midnightntwrk/ledger-v9` 1.0.2, `@midnightntwrk/onchain-runtime-v4` 4.0.2, `@midnightntwrk/zkir-v3` 3.2.1, and proof server 9.0.2. Midnight.js 6 and Compact JS moved to the `@midnightntwrk` npm scope; compact-runtime keeps the `@midnight-ntwrk` name because compiled contracts import it.
+- Recompiled all six contracts (`condition`, `age_over`, `balance_above`, `eligibility`, `eligibility_v2`, `eligibility_v3`) with Compact 0.37.0 and committed the regenerated `midnight/managed/**` artifacts. Midnight.js 6 refuses artifacts compiled with Compact 0.36.0 (`EraMismatchError`, `unknown-artifact-runtime-version`).
+- Recompile note: a recompile can change circuit artifact IDs. Pending intents from earlier versions must settle on the old version or be redeployed. This 0.37.0 recompile left the committed verifier keys for these six contracts unchanged, so the current `circuitArtifactId` values match 1.5.0. Existing on-chain deployments still need the 0.37.0 artifacts before Midnight.js 6 will attach.
+- Compact 0.37.0 / compact-runtime 0.22.0 breaking changes checked against these contracts: constructors that rely on initialized ledger state, stricter sealed-field checks, `sha512` opaque rejection, `createCircuitContext` rejecting invalid contract addresses, and `canonicalContractAddress`. The six contracts compiled without source changes. Local circuit helpers now canonicalize the dummy contract address before `createCircuitContext`.
+- Midnight.js 6 import paths in `midnight/*.mjs` now use `@midnightntwrk/midnight-js`, `@midnightntwrk/compact-js`, and `@midnightntwrk/testkit-js`. Package version stays 1.5.0 until a later release. No npm publish and no git tag in this change.
+- Live Preview + XRPL testnet command (not run in CI): `npm run build && MIDNIGHT_NETWORK=preview node midnight/live-eligibility-v3.mjs`. Also `MIDNIGHT_NETWORK=preview npm run live:eligibility`.
+- Unaudited. Testnet only. Not for real value. The SDK still refuses mainnet release (`mainnet-not-supported`). Trusted-party release, with optional k-of-n threshold release. XRPL still checks only the SHA-256 preimage.
+
 ## 1.5.0 — 26 Dec 2026
 
 - XLS-85 `TokenEscrow` amounts in the TypeScript SDK. `createEscrow` still accepts `amountXrp` and also accepts a typed `EscrowAmount`: native XRP (`{ asset: 'XRP', drops }`), trust-line IOU (`{ asset: 'IOU', currency, issuer, value }`), or MPT (`{ asset: 'MPT', mpt_issuance_id, value }`). Condition / fulfillment stay PREIMAGE-SHA-256.

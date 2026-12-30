@@ -1,6 +1,6 @@
 # Live eligibility flow (Preview + XRPL testnet)
 
-`npm run live:eligibility` does one fresh run. Midnight Preview is the live test network. The recorded 12 Nov 2026 Preprod run is history.
+`npm run live:eligibility` does one fresh run. Midnight Preview is the live test network. The recorded 12 Nov 2026 Preprod run is history. Current stack: Compact 0.37.0, compact-runtime 0.22.0, Midnight.js 6.0.0, Ledger 9, proof server 9.0.2.
 
 1. The payer-side policy party samples the XRPL preimage (`PREIMAGE_MODE=destination` selects the destination instead, as in the recorded 12 Nov run).
 2. The payer submits XRPL testnet `EscrowCreate` with that condition.
@@ -44,7 +44,7 @@ npm run live:eligibility
 # npm run build && MIDNIGHT_NETWORK=preview node midnight/live-eligibility-v3.mjs
 ```
 
-`npm run live:eligibility` builds `dist/` and then runs `midnight/live-eligibility.mjs`.
+`npm run live:eligibility` builds `dist/` and then runs `midnight/live-eligibility.mjs`. The `eligibility_v3` live command is `npm run build && MIDNIGHT_NETWORK=preview node midnight/live-eligibility-v3.mjs` (or `npm run live:eligibility-v3` with `MIDNIGHT_NETWORK=preview`). These commands need a funded Preview wallet, DUST, and a local proof server 9.0.2. They are not run in CI.
 
 ## What the fees mean
 

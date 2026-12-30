@@ -1,4 +1,4 @@
-// Local circuit simulation (no chain, no funds): runs Compact 0.36.0 constructors + circuits with compact-runtime 0.21.0.
+// Local circuit simulation (no chain, no funds): runs Compact 0.37.0 constructors + circuits with compact-runtime 0.22.0.
 import * as rt from '@midnight-ntwrk/compact-runtime'; import crypto from 'node:crypto';
 import { initialState, runCircuit } from './rt-compat.mjs';
 const res = {};

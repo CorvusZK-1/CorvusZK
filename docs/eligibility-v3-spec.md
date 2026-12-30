@@ -1,6 +1,6 @@
 # eligibility_v3 cryptographic specification
 
-Auditor-facing summary of `contracts/eligibility_v3.compact` as compiled with Compact 0.36.0. Unaudited. Test networks only. The SDK refuses mainnet release (`mainnet-not-supported`). XRPL still checks only a SHA-256 preimage. This is a trusted-party or k-of-n threshold release, not a claim that XRPL verifies the Midnight proof.
+Auditor-facing summary of `contracts/eligibility_v3.compact` as compiled with Compact 0.37.0 (language 0.29.0, compact-runtime 0.22.0). Unaudited. Test networks only. The SDK refuses mainnet release (`mainnet-not-supported`). XRPL still checks only a SHA-256 preimage. This is a trusted-party or k-of-n threshold release, not a claim that XRPL verifies the Midnight proof.
 
 ## Ledger, witnesses, constructor, circuits
 

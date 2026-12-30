@@ -8,7 +8,7 @@ CorvusZK is a **developer toolkit**, not a bank product and not a custodial wall
 
 Funds never sit with CorvusZK. Secrets and fulfillments stay with the caller.
 
-Current published npm release: `corvuszk@1.5.0` (26 Dec 2026). 1.5.0 adds XLS-85 TokenEscrow amounts (IOU / MPT), IntentV3 binding, and `eligibility_v3` `allowReveal: false` for threshold-only release ([eligibility-v3-spec.md](eligibility-v3-spec.md), `npm run example:token-escrow`). 1.4.0 added optional k-of-n threshold preimage release ([threshold-release.md](threshold-release.md), `npm run example:threshold`). This remains a k-of-n threshold trust model. All four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The eligibility contract already deployed on Midnight mainnet uses the insecure demo issuer and must not be used with real value ([SECURITY-NOTICE.md](../SECURITY-NOTICE.md)). `eligibility_v3` is on `main` and shipped in 1.3.0; it is unaudited and awaiting outside cryptographic review. The full eligibility prove → reveal → XRPL EscrowFinish path has been proven on Midnight Preview + XRPL testnet (23 Dec 2026, merged `eligibility_v3`) and, earlier, on Midnight Preprod + XRPL testnet. Addresses and explorer links are in the [README deployed-contracts table](../README.md#deployed-contracts).
+Current published npm release: `corvuszk@1.5.0` (26 Dec 2026). Unreleased `main` targets Compact toolchain 0.37.0 (language 0.29.0), `@midnight-ntwrk/compact-runtime` 0.22.0, Midnight.js 6.0.0, Ledger 9, and proof server 9.0.2, matching the [Midnight support matrix](https://docs.midnight.network/relnotes/support-matrix). Midnight.js 6 refuses contracts compiled with Compact 0.36.0. A recompile can change circuit artifact IDs; pending intents from earlier versions must settle on the old version or be redeployed. 1.5.0 adds XLS-85 TokenEscrow amounts (IOU / MPT), IntentV3 binding, and `eligibility_v3` `allowReveal: false` for threshold-only release ([eligibility-v3-spec.md](eligibility-v3-spec.md), `npm run example:token-escrow`). 1.4.0 added optional k-of-n threshold preimage release ([threshold-release.md](threshold-release.md), `npm run example:threshold`). This remains a k-of-n threshold trust model. All four original Compact contracts are live on Midnight mainnet (13 Nov 2026). Unaudited. Not for real value. The SDK refuses mainnet release (`mainnet-not-supported`). The eligibility contract already deployed on Midnight mainnet uses the insecure demo issuer and must not be used with real value ([SECURITY-NOTICE.md](../SECURITY-NOTICE.md)). `eligibility_v3` is on `main` and shipped in 1.3.0; it is unaudited and awaiting outside cryptographic review. The full eligibility prove → reveal → XRPL EscrowFinish path has been proven on Midnight Preview + XRPL testnet (23 Dec 2026, merged `eligibility_v3`) and, earlier, on Midnight Preprod + XRPL testnet. Addresses and explorer links are in the [README deployed-contracts table](../README.md#deployed-contracts).
 
 ## Before you use Midnight
 
@@ -53,7 +53,7 @@ npm ci && (cd midnight && npm ci)
 npm run simulate
 ```
 
-The proving keys are in `midnight/managed/*/keys/` in the repository. You can also regenerate them with `npm run compile:contracts` (needs the Compact toolchain).
+The proving keys are in `midnight/managed/*/keys/` in the repository. You can also regenerate them with `compact update 0.37.0 && npm run compile:contracts` (needs the Compact toolchain 0.37.0).
 
 Then in code:
 

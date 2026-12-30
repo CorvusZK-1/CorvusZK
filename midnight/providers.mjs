@@ -1,5 +1,5 @@
 /**
- * Midnight Preprod providers for deploy / on-chain callTx — ledger 9 (Wallet SDK 2.0.0, Midnight.js 5.0.0).
+ * Midnight Preprod providers for deploy / on-chain callTx — ledger 9 (Wallet SDK 2.0.1, Midnight.js 6.0.0).
  * Same function names as the ledger 8 version so sdk-bridge.mjs and its tests are unchanged.
  * Never logs seeds or Blockfrost project ids.
  */
