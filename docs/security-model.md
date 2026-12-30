@@ -25,7 +25,7 @@ XRPL links the two systems only through the crypto-condition. A Midnight contrac
 
 | Check | Who verifies it | Where |
 |---|---|---|
-| Mock Schnorr credential, expiry, and non-zero escrow accounts | Compact circuit `eligibility.prove` | In-circuit (written for toolchain 0.31.1, now compiled with 0.36.0). Locally this is `compact-runtime`. On Preview (or historical Preprod), `MidnightBackend.callEligibility({ circuit: 'prove' })` asks the local proof server to prove it and the node accepts the tx only if that proof verifies. |
+| Mock Schnorr credential, expiry, and non-zero escrow accounts | Compact circuit `eligibility.prove` | In-circuit (written for toolchain 0.31.1, now compiled with 0.37.0). Locally this is `compact-runtime`. On Preview (or historical Preprod), `MidnightBackend.callEligibility({ circuit: 'prove' })` asks the local proof server to prove it and the node accepts the tx only if that proof verifies. |
 | Preimage matches the commitment | Compact circuit `eligibility.reveal` | Same split: local runtime, or `callEligibility({ circuit: 'reveal' })` on Preview. |
 | Owner, sequence, destination, condition | `fulfillmentFromRevealedLedger` | TypeScript, against the ledger object the circuit returned. |
 | Original three predicates | `MidnightBackend` via compiled circuits, or `LocalSimulationBackend` via an Ed25519 signature | Application. `submitOnChain` can also post a Preview call for those three. |

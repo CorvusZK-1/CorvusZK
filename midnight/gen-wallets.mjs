@@ -2,7 +2,7 @@
 // Seeds go to <MN_WALLET_DIR or midnight/>/.wallets.<network>.json (mode 600). Names: GEN_NAMES (default deployer,user).
 // Prints PUBLIC addresses only. Existing seeds are kept.
 import crypto from 'node:crypto'; import fs from 'node:fs';
-import { WalletSeeds } from '@midnight-ntwrk/testkit-js';
+import { WalletSeeds } from '@midnightntwrk/testkit-js';
 import { createKeystore, NetworkId, DustAddress } from '@midnightntwrk/wallet-sdk';
 import { DustSecretKey } from '@midnightntwrk/ledger-v9';
 const net = (process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase();

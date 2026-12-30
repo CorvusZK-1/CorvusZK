@@ -295,6 +295,11 @@
         Midnight Preview is the live test network for new CorvusZK runs. It uses Midnight-hosted endpoints
         (<code>MIDNIGHT_NETWORK=preview</code>), free test tokens, and no Blockfrost token.
         Blockfrost closes Midnight Preprod on 30 Dec 2026.
+        Unreleased <code>main</code> matches the Midnight support matrix: Compact toolchain 0.37.0
+        (language 0.29.0), compact-runtime 0.22.0, Midnight.js 6.0.0, Ledger 9, and proof server 9.0.2.
+        Midnight.js 6 refuses contracts compiled with Compact 0.36.0. A recompile can change circuit
+        artifact IDs; pending intents from earlier versions must settle on the old version or be redeployed.
+        Unaudited. Not for real value. The SDK refuses mainnet release (<code>mainnet-not-supported</code>).
       </p>
       <p>
         On <strong>2 Dec 2026</strong>, <code>condition</code>, <code>age_over</code>, and <code>balance_above</code>
@@ -399,7 +404,8 @@ npm run test:offline</code></pre>
       </p>
       <p>
         For live Midnight proofs, use Preview: set <code>MIDNIGHT_NETWORK=preview</code>
-        (Midnight-hosted indexer and node, no Blockfrost token) and run a local proof server 9.0.2.
+        (Midnight-hosted indexer and node, no Blockfrost token) and run a local proof server 9.0.2
+        with Compact 0.37.0 / Midnight.js 6.0.0.
         Setup matches
         <a href="https://github.com/CorvusZK-1/CorvusZK/blob/main/docs/networks-and-endpoints.md">docs/networks-and-endpoints.md</a>.
         Blockfrost closes Midnight Preprod on 30 Dec 2026. Historical Preprod receipts stay valid.

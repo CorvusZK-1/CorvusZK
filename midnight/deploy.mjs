@@ -1,11 +1,11 @@
 // CorvusZK — Midnight Preprod (ledger 9) deploy: sync the throwaway test wallet, register its free test NIGHT for DUST
-// if needed, deploy the 3 templates compiled with Compact 0.36.0, and make one proof-backed call on each.
+// if needed, deploy the 3 templates compiled with Compact 0.37.0, and make one proof-backed call on each.
 // Usage: MIDNIGHT_PROOF_SERVER=http://localhost:6300 node deploy.mjs [--redeploy]
 // Never logs seeds or the Blockfrost project id. Demo witnesses go to .contract-secrets.preprod.json (mode 600).
 import fs from 'node:fs'; import crypto from 'node:crypto'; import path from 'node:path';
 import * as rt from '@midnight-ntwrk/compact-runtime';
-import { deployContract, findDeployedContract } from '@midnight-ntwrk/midnight-js/contracts';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { deployContract, findDeployedContract } from '@midnightntwrk/midnight-js/contracts';
+import { CompiledContract } from '@midnightntwrk/compact-js';
 import { openWallet9, providersFor, assertProofServer, receipt, redactErr } from './wallet9.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
 const NET = (process.env.MIDNIGHT_NETWORK ?? 'preprod').toLowerCase() === 'preview' ? 'preview' : 'preprod';
@@ -24,7 +24,7 @@ let w;
 const errChain = (e) => { const parts = []; for (let x = e, i = 0; x && i < 8; x = x.cause, i++) parts.push(`${x?._tag ?? x?.name ?? ''}: ${x?.message ?? String(x)}`); return redactErr(parts.join(' <- ')); };
 delete out.fatal;
 try {
-  out.ledger = { network: NET, ledger: 9, walletSdk: '2.0.0', midnightJs: '5.0.0', compact: '0.36.0', compactRuntime: '0.21.0', proofServer: await assertProofServer() };
+  out.ledger = { network: NET, ledger: 9, walletSdk: '2.0.1', midnightJs: '6.0.0', compact: '0.37.0', compactRuntime: '0.22.0', proofServer: await assertProofServer() };
   w = await openWallet9({ syncTimeoutMs: Number(process.env.MN_SYNC_TIMEOUT_MS ?? 3_600_000), log });
   out.deployerStatus = { ...w.status, at: new Date().toISOString() }; delete out.deployerStatus.dustRegistrationTxId;
   if (w.status.dustRegistrationTxId) out.dustRegistration = { txId: w.status.dustRegistrationTxId, at: new Date().toISOString(), note: 'free test NIGHT re-registered for DUST after the ledger 9 upgrade' };

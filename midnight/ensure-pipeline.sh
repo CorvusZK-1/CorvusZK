@@ -5,7 +5,7 @@ set -u; cd "$(dirname "$0")"; mkdir -p logs; N=/home/box/node22/bin/node
 export PATH=/home/box/node22/bin:$PATH
 if [ ! -x "$N" ]; then V=$(curl -s https://nodejs.org/dist/index.json | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).find(x=>x.version.startsWith('v22')).version))" 2>/dev/null || echo v22.23.4)
   curl -sfL https://nodejs.org/dist/$V/node-$V-linux-x64.tar.xz -o /tmp/n22.tar.xz && mkdir -p /home/box/node22 && tar -xJf /tmp/n22.tar.xz -C /home/box/node22 --strip-components=1; fi
-[ -d node_modules/@midnightntwrk/wallet-sdk ] || npm ci >logs/npm.log 2>&1  # ledger 9 SDK set (Wallet SDK 2.0.0, Midnight.js 5.0.0)
+[ -d node_modules/@midnightntwrk/wallet-sdk ] || npm ci >logs/npm.log 2>&1  # ledger 9 SDK set (Wallet SDK 2.0.1, Midnight.js 6.0.0)
 [ -d ../node_modules/xrpl ] || (cd .. && npm ci >midnight/logs/npm-root.log 2>&1)
 [ -f ../dist/midnight-config.js ] || (cd .. && npm run build >/dev/null 2>&1)
 PS_URL=${MIDNIGHT_PROOF_SERVER:-http://localhost:6300}

@@ -1,7 +1,7 @@
 // CorvusZK end-to-end: XRPL testnet escrow released only after the Midnight Preprod `attest` ZK proof is verified on-chain.
 // Reads the condition contract's public ledger from the Preprod indexer; releases only if released==true and the attest tx is recorded.
 import fs from 'node:fs'; import { WebSocket } from 'ws'; globalThis.WebSocket = WebSocket;
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { midnightConfig } from '../dist/midnight-config.js';
 const xrpl = await import(new URL('../node_modules/xrpl/dist/npm/index.js', import.meta.url).href).then(m => m.default ?? m);
 const k = await import('../dist/index.js');

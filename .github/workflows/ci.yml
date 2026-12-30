@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      COMPACT_VERSION: 0.36.0
+      COMPACT_VERSION: 0.37.0
       # Turn "midnight runtime missing" skips into failures, so a green run means every suite ran.
       CORVUSZK_REQUIRE_MIDNIGHT: "1"
     steps:

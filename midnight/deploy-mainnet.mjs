@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import * as rt from '@midnight-ntwrk/compact-runtime';
-import { deployContract, findDeployedContract } from '@midnight-ntwrk/midnight-js/contracts';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { deployContract, findDeployedContract } from '@midnightntwrk/midnight-js/contracts';
+import { CompiledContract } from '@midnightntwrk/compact-js';
 import { openWallet9, providersFor, assertProofServer, receipt, redactErr, explorerBase } from './wallet9.mjs';
 import * as elig from './eligibility.mjs';
 
@@ -68,10 +68,10 @@ try {
   out.ledger = {
     network: 'mainnet',
     ledger: 9,
-    walletSdk: '2.0.0',
-    midnightJs: '5.0.0',
-    compact: '0.36.0',
-    compactRuntime: '0.21.0',
+    walletSdk: '2.0.1',
+    midnightJs: '6.0.0',
+    compact: '0.37.0',
+    compactRuntime: '0.22.0',
     proofServer: await assertProofServer(),
     explorer: explorerBase('mainnet'),
     note: 'Unaudited. Not for real value. Dedicated CorvusZK mainnet wallet only.',

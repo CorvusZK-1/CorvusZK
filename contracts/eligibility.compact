@@ -3,7 +3,7 @@ import CompactStandardLibrary;
 
 // Mock-issuer eligibility gate for one escrow.
 // The circuit verifies a Schnorr signature on Compact's embedded curve (the
-// curve exposed by ecMul / ecMulGenerator; compiled with Compact 0.36.0 for
+// curve exposed by ecMul / ecMulGenerator; compiled with Compact 0.37.0 for
 // Midnight ledger 9). It does not verify Ed25519, and it does not read an XRPL
 // Credential ledger object. The demo signer still uses 96-bit scalars (a
 // carry-over from toolchain 0.31.1, which had no scalar-field modulo). That

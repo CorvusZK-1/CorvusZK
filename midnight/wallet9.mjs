@@ -1,5 +1,5 @@
 // Ledger 9 wallet + providers for Midnight Preprod, Preview, undeployed, and Mainnet
-// (Wallet SDK 2.0.0, Midnight.js 5.0.0). Built on @midnight-ntwrk/testkit-js 5.0.0 helpers (Apache-2.0).
+// (Wallet SDK 2.0.1, Midnight.js 6.0.0). Built on @midnightntwrk/testkit-js 6.0.0 helpers (Apache-2.0).
 // Never logs seeds or the Blockfrost project id. On mainnet, never auto-registers NIGHT for DUST.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,8 +7,8 @@ import * as Rx from 'rxjs';
 import { WebSocket } from 'ws';
 import {
   FluentWalletBuilder, MidnightWalletProvider, initializeMidnightProviders, logger as tkLogger, syncWallet, WalletSeeds, DEFAULT_DUST_OPTIONS,
-} from '@midnight-ntwrk/testkit-js';
-import { unshieldedToken } from '@midnight-ntwrk/midnight-js-protocol/v9';
+} from '@midnightntwrk/testkit-js';
+import { unshieldedToken } from '@midnightntwrk/midnight-js-protocol/v9';
 import {
   NetworkId, ShieldedWallet, UnshieldedWallet, DustWallet, WalletFacade, PublicKey, createKeystore,
   InMemoryTransactionHistoryStorage, WalletEntrySchema, mergeWalletEntries,
@@ -249,7 +249,7 @@ export function installMainnetFeeGuard(wallet, { maxFeeDust = DEFAULT_MAX_FEE_DU
   return wallet;
 }
 
-/** Midnight.js 5 provider set for one compiled contract folder. */
+/** Midnight.js 6 provider set for one compiled contract folder. */
 export function providersFor({ provider, env }, { zkConfigPath, storeName }) {
   return initializeMidnightProviders(provider, env, { zkConfigPath, privateStateStoreName: storeName });
 }

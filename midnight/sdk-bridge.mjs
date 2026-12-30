@@ -57,7 +57,7 @@ export async function proveLocal(o) {
   const managedRoot = o.managedRoot ?? path.join(here, 'managed');
   const m = await loadContract(o.template, managedRoot);
   const { initialState, runCircuit } = await import('./rt-compat.mjs');
-  // compact-runtime 0.21: async constructor/circuits; state comes back per contract address.
+  // compact-runtime 0.22: async constructor/circuits; state comes back per contract address.
   const call = async (C, st, name) => {
     const r = await runCircuit(rt, C, st, name);
     return { context: { currentQueryContext: { state: r.state } } };
@@ -176,7 +176,7 @@ export function loadDeployments(deploymentsPath = path.join(here, `deployments.$
  */
 export async function verifyOnChainLedger(o) {
   const { indexerPublicDataProvider } = await import(
-    '@midnight-ntwrk/midnight-js-indexer-public-data-provider'
+    '@midnightntwrk/midnight-js-indexer-public-data-provider'
   );
   const m = await loadContract(o.template, o.managedRoot ?? path.join(here, 'managed'));
   const st = await indexerPublicDataProvider(o.indexerHttpUrl, o.indexerWsUrl).queryContractState(
@@ -249,7 +249,7 @@ export async function readContractEvidence(o) {
     deps.queryContractState ??
     (async (address) => {
       if (!o.indexerHttpUrl || !o.indexerWsUrl) throw new Error('readContractEvidence: indexer URLs are required');
-      const { indexerPublicDataProvider } = await import('@midnight-ntwrk/midnight-js-indexer-public-data-provider');
+      const { indexerPublicDataProvider } = await import('@midnightntwrk/midnight-js-indexer-public-data-provider');
       return indexerPublicDataProvider(o.indexerHttpUrl, o.indexerWsUrl).queryContractState(address);
     });
   const read = await query(o.contractAddress);
@@ -268,7 +268,7 @@ export async function readContractEvidence(o) {
   return { found: true, ledger, artifactMatch };
 }
 
-/** Midnight.js 5 returns era-tagged serialized state; older shapes and test doubles pass through. */
+/** Midnight.js 6 returns era-tagged serialized state; older shapes and test doubles pass through. */
 export async function decodeContractState(read) {
   if (read?.contractState?.deserialize) {
     const rt = await loadRuntime();
@@ -406,9 +406,9 @@ export async function submitCallTx(o) {
     deps.assertProofServer ?? (await import('./providers.mjs')).assertProofServer;
   const findDeployedContract =
     deps.findDeployedContract ??
-    (await import('@midnight-ntwrk/midnight-js/contracts')).findDeployedContract;
+    (await import('@midnightntwrk/midnight-js/contracts')).findDeployedContract;
   const CompiledContract =
-    deps.CompiledContract ?? (await import('@midnight-ntwrk/compact-js')).CompiledContract;
+    deps.CompiledContract ?? (await import('@midnightntwrk/compact-js')).CompiledContract;
   const loadContractFn = deps.loadContract ?? loadContract;
 
   await assertProofServer();
@@ -462,10 +462,10 @@ async function eligibilityDeps(o) {
     openSyncedWallet: deps.openSyncedWallet ?? (await import('./providers.mjs')).openSyncedWallet,
     makeProvidersFactory: deps.makeProvidersFactory ?? (await import('./providers.mjs')).makeProvidersFactory,
     assertProofServer: deps.assertProofServer ?? (await import('./providers.mjs')).assertProofServer,
-    deployContract: deps.deployContract ?? (await import('@midnight-ntwrk/midnight-js/contracts')).deployContract,
+    deployContract: deps.deployContract ?? (await import('@midnightntwrk/midnight-js/contracts')).deployContract,
     findDeployedContract:
-      deps.findDeployedContract ?? (await import('@midnight-ntwrk/midnight-js/contracts')).findDeployedContract,
-    CompiledContract: deps.CompiledContract ?? (await import('@midnight-ntwrk/compact-js')).CompiledContract,
+      deps.findDeployedContract ?? (await import('@midnightntwrk/midnight-js/contracts')).findDeployedContract,
+    CompiledContract: deps.CompiledContract ?? (await import('@midnightntwrk/compact-js')).CompiledContract,
     loadContractFn: deps.loadContract ?? loadContract,
   };
 }
@@ -582,7 +582,7 @@ export async function readEligibilityState(o) {
     deps.queryContractState ??
     (async (address) => {
       const { indexerPublicDataProvider } = await import(
-        '@midnight-ntwrk/midnight-js-indexer-public-data-provider'
+        '@midnightntwrk/midnight-js-indexer-public-data-provider'
       );
       if (!o.indexerHttpUrl || !o.indexerWsUrl) {
         throw new Error('readEligibilityState: indexerHttpUrl and indexerWsUrl are required');

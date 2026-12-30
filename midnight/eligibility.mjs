@@ -347,9 +347,9 @@ async function loadContract(managedRoot, template = 'eligibility') {
   return import(pathToFileURL(modPath).href);
 }
 
-// compact-runtime 0.21: circuits are async; the new state is in queryContexts[address].
+// compact-runtime 0.22: circuits are async; the new state is in queryContexts[canonical address].
 async function call(C, contractState, name, time) {
-  const addr = rt.dummyContractAddress();
+  const addr = typeof rt.canonicalContractAddress === 'function' ? rt.canonicalContractAddress(rt.dummyContractAddress()) : rt.dummyContractAddress();
   const ctx = rt.createCircuitContext({ circuitId: name, contractAddress: addr, coinPublicKeyOrZswapState: '0'.repeat(64), contractState, privateState: {}, ...(time != null ? { time: Number(time) } : {}) });
   const r = await C.circuits[name](ctx);
   return { ...r, context: { ...r.context, currentQueryContext: r.context.queryContexts[addr] } };
