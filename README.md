@@ -1,5 +1,7 @@
 # CorvusZK
 
+This project is built on the Midnight Network.
+
 [![CI](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CorvusZK-1/CorvusZK/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/corvuszk.svg)](https://www.npmjs.com/package/corvuszk)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
