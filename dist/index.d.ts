@@ -403,3 +403,4 @@ export * from './strict-release.js';
 export * from './crypto-condition.js';
 export * from './shamir.js';
 export * from './threshold-release.js';
+export * from './batch-release.js';
