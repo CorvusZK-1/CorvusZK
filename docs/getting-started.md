@@ -83,4 +83,5 @@ See [on-chain-submit.md](on-chain-submit.md), [proof-server.md](proof-server.md)
 - [templates.md](templates.md) — the four Compact contracts in plain words  
 - [xrpl-escrow-flow.md](xrpl-escrow-flow.md) — lock → prove → release  
 - [threshold-release.md](threshold-release.md) — optional k-of-n preimage shares; still a threshold trust model  
+- [batch-release.md](batch-release.md) — optional XRPL Batch release of 2..8 escrows; eligibility still per escrow  
 - [../WHAT-YOU-GET.md](../WHAT-YOU-GET.md) — honest included / not-included list  

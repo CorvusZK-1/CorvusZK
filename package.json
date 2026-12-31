@@ -17,9 +17,10 @@
     "example:eligibility": "node examples/eligibility-release.mjs",
     "example:threshold": "node examples/threshold-release-demo.mjs",
     "example:token-escrow": "node examples/token-escrow-demo.mjs",
+    "example:batch-release": "node examples/batch-release-demo.mjs --live",
     "live:eligibility": "npm run build && node midnight/live-eligibility.mjs",
     "live:eligibility-v3": "npm run build && node midnight/live-eligibility-v3.mjs",
-    "test:offline": "node --test test/docs-wording.test.mjs test/unit.test.mjs test/midnight-config.test.mjs test/crypto-condition.test.mjs test/shamir.test.mjs test/threshold-release.test.mjs test/eligibility.test.mjs test/templates.test.mjs test/token-escrow.test.mjs test/adversarial/*.test.mjs test/lifecycle/*.test.mjs",
+    "test:offline": "node --test test/docs-wording.test.mjs test/unit.test.mjs test/midnight-config.test.mjs test/crypto-condition.test.mjs test/shamir.test.mjs test/threshold-release.test.mjs test/eligibility.test.mjs test/templates.test.mjs test/token-escrow.test.mjs test/batch-release.test.mjs test/adversarial/*.test.mjs test/lifecycle/*.test.mjs",
     "test:lifecycle": "node --test test/lifecycle/*.test.mjs",
     "test:xrpl": "node --test test/xrpl.integration.test.mjs",
     "typecheck:witnesses": "tsc -p midnight/tsconfig.json",
@@ -43,7 +44,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
-    "xrpl": "^5.3.0"
+    "xrpl": "^5.4.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

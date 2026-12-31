@@ -11,7 +11,8 @@
  *     `submitOnChain` posts a callTx for those three. `deployEligibility`, `callEligibility`,
  *     and `readEligibilityState` deploy and run eligibility prove/reveal on Preprod.
  * XRPL escrows: createEscrow accepts native XRP (`amountXrp`) and XLS-85 TokenEscrow amounts
- * (IOU / MPT). Mainnet release stays refused. Unaudited. Not for real value.
+ * (IOU / MPT). Optional Batch (XLS-56) release finishes 2..8 escrows in one outer transaction
+ * after the same per-escrow strict gates. Mainnet release stays refused. Unaudited. Not for real value.
  */
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -1053,3 +1054,4 @@ export * from './strict-release.js';
 export * from './crypto-condition.js';
 export * from './shamir.js';
 export * from './threshold-release.js';
+export * from './batch-release.js';

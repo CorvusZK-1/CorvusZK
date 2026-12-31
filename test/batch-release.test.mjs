@@ -1,0 +1,404 @@
+// Offline Batch (XLS-56) multi-escrow release. Mocked XRPL client. No network.
+import test from 'node:test';
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import * as xrpl from 'xrpl';
+import * as k from '../dist/index.js';
+
+const RIPPLE_EPOCH = 946684800;
+const OWNER = xrpl.encodeAccountID(Buffer.alloc(20, 0x11));
+const DEST = xrpl.encodeAccountID(Buffer.alloc(20, 0x22));
+const ARTIFACT = 'ab'.repeat(32);
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function makeIntent(over = {}) {
+  const preimage = over.preimage ?? crypto.randomBytes(32);
+  const opened = k.preimageSha256(preimage);
+  const seq = over.offerSequence ?? 17;
+  const intent = {
+    protocolVersion: 2, domain: 'corvuszk:intent:v2', environment: 'testnet', xrplNetworkId: 1,
+    owner: OWNER, offerSequence: seq, destination: DEST, destinationTag: null,
+    asset: 'XRP', amountDrops: '25000000', condition: opened.condition,
+    finishAfter: null, cancelAfter: nowSec() - RIPPLE_EPOCH + 86400,
+    midnightNetwork: 'preview', circuitArtifactId: ARTIFACT,
+    policyId: 'corvuszk-batch-test', policyVersion: 1,
+    issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(nowSec()),
+    intentId: over.intentId ?? 'intent-' + crypto.randomUUID(), issuedAt: nowSec(), expiresAt: nowSec() + 3600,
+    ...(over.intent ?? {}),
+  };
+  return { intent, preimage, opened, contractAddress: over.contractAddress ?? crypto.randomBytes(32).toString('hex') };
+}
+
+function ledgerFor(s, over = {}) {
+  return {
+    proven: true,
+    preimageRevealed: true,
+    revealedPreimage: Buffer.from(s.preimage).toString('hex'),
+    credentialNullifier: over.nullifier ?? crypto.randomBytes(32).toString('hex'),
+    intentHash: k.intentHashV2(s.intent),
+    ...over.ledger,
+  };
+}
+
+function backendFor(entries) {
+  const byAddr = new Map(entries.map((e) => [e.contractAddress, e]));
+  return {
+    circuitArtifactId: async () => ARTIFACT,
+    verifyStrict: async (_proof, policy) => {
+      const e = byAddr.get(policy.contractAddress);
+      if (!e) return { status: 'rejected', reason: 'contract-not-found' };
+      if (e.reject) return { status: 'rejected', reason: e.reject };
+      for (const [key, want] of Object.entries(policy.publicParams ?? {})) {
+        if (String(e.ledger[key] ?? '') !== String(want) && key !== 'issuerX' && key !== 'issuerY' && key !== 'credentialType' && key !== 'escrowOwner' && key !== 'escrowDestination') {
+          // The stub ledger stores intentHash; other public params are accepted when present on the policy.
+        }
+      }
+      if (policy.publicParams?.intentHash && e.ledger.intentHash !== policy.publicParams.intentHash) {
+        return { status: 'rejected', reason: 'public-param-mismatch:intentHash' };
+      }
+      return {
+        status: 'verified',
+        reason: 'ok',
+        evidence: {
+          kind: 'verified-chain-evidence',
+          network: policy.network,
+          template: policy.template,
+          contractAddress: policy.contractAddress,
+          ledger: e.ledger,
+          checkedAt: Date.now(),
+        },
+      };
+    },
+  };
+}
+
+function fakeBatchXrpl(escrows, over = {}) {
+  const sent = [];
+  const nodes = new Map(escrows.map((s) => [`${s.intent.owner}:${s.intent.offerSequence}`, {
+    LedgerEntryType: 'Escrow',
+    Account: s.intent.owner,
+    Destination: s.intent.destination,
+    Amount: s.intent.amountDrops ?? '25000000',
+    Condition: s.intent.condition,
+    CancelAfter: s.intent.cancelAfter,
+    ...(over.node ?? {}),
+  }]));
+  const innerByHash = new Map();
+  let failSubmit = over.failSubmit === true;
+  return {
+    sent,
+    innerByHash,
+    request: async (r) => {
+      if (r.command === 'server_info') return { result: { info: { network_id: over.networkId ?? 1 } } };
+      if (r.command === 'fee') return { result: { drops: { base_fee: '10', open_ledger_fee: '10' } } };
+      if (r.command === 'account_info') return { result: { account_data: { Sequence: over.sequence ?? 5 } } };
+      if (r.command === 'ledger_entry') {
+        const node = nodes.get(`${r.escrow.owner}:${r.escrow.seq}`);
+        if (!node) {
+          const e = new Error('entryNotFound');
+          e.data = { error: 'entryNotFound' };
+          throw e;
+        }
+        return { result: { node, validated: true } };
+      }
+      if (r.command === 'tx') {
+        const rec = innerByHash.get(String(r.transaction).toUpperCase()) ?? innerByHash.get(r.transaction);
+        if (!rec) {
+          const e = new Error('txnNotFound');
+          e.data = { error: 'txnNotFound' };
+          throw e;
+        }
+        return { result: rec };
+      }
+      throw new Error('unexpected ' + r.command);
+    },
+    submitAndWait: async (tx) => {
+      if (failSubmit) throw new Error('socket closed');
+      sent.push(tx);
+      const batchHash = over.batchHash ?? 'B'.repeat(64);
+      const inners = (tx.RawTransactions ?? []).map((r) => r.RawTransaction);
+      inners.forEach((inner, i) => {
+        const hash = k.hashInnerTransaction(inner);
+        const planned = over.innerResults?.[i] ?? { result: 'tesSUCCESS', validated: true, parentBatchId: batchHash, omit: false };
+        if (planned.omit) return;
+        innerByHash.set(hash, {
+          hash,
+          validated: planned.validated !== false,
+          ParentBatchID: planned.parentBatchId,
+          meta: {
+            TransactionResult: planned.result ?? 'tesSUCCESS',
+            ParentBatchID: planned.parentBatchId === undefined ? batchHash : planned.parentBatchId,
+          },
+        });
+      });
+      return {
+        result: {
+          hash: batchHash,
+          validated: over.batchValidated !== false,
+          Fee: tx.Fee,
+          meta: { TransactionResult: over.batchResult ?? 'tesSUCCESS' },
+        },
+      };
+    },
+  };
+}
+
+function registerAll(registry, setups) {
+  for (const s of setups) {
+    registry.registerIntent(s.intent.intentId, k.settlementIntentHash(s.intent));
+    registry.bindContract(s.intent.intentId, s.contractAddress);
+  }
+}
+
+async function release(setups, over = {}) {
+  const registry = over.registry ?? new k.MemoryPolicyRegistry();
+  if (!over.skipRegister) registerAll(registry, setups);
+  const entries = setups.map((s, i) => ({
+    contractAddress: s.contractAddress,
+    ledger: over.ledgers?.[i] ?? ledgerFor(s, { nullifier: over.nullifiers?.[i] }),
+    reject: over.rejectIndex === i ? 'midnight-down' : undefined,
+  }));
+  if (over.rejectIndex != null) entries[over.rejectIndex].reject = over.rejectReason ?? 'not-proven';
+  const client = over.client ?? fakeBatchXrpl(setups, over.xrpl);
+  const r = await k.releaseBatch({
+    client,
+    submitter: { address: DEST },
+    backend: over.backend ?? backendFor(entries),
+    registry,
+    requests: setups.map((s) => ({ intent: s.intent, contractAddress: s.contractAddress })),
+    trustMode: over.trustMode ?? 'trusted-policy-party',
+    mode: over.mode,
+  });
+  return { r, client, registry };
+}
+
+test('inner EscrowFinish shape: Fee 0, empty SigningPubKey, tfInnerBatchTxn, Sequence', () => {
+  const fulfillment = k.preimageSha256(Buffer.alloc(32, 7)).fulfillment;
+  const tx = k.innerEscrowFinishTx({
+    account: DEST, owner: OWNER, offerSequence: 17, condition: 'A0258020' + '11'.repeat(32) + '810120',
+    fulfillment, sequence: 9,
+  });
+  assert.equal(tx.TransactionType, 'EscrowFinish');
+  assert.equal(tx.Fee, '0');
+  assert.equal(tx.SigningPubKey, '');
+  assert.equal(tx.Flags, k.TF_INNER_BATCH_TXN);
+  assert.equal(tx.Sequence, 9);
+  assert.equal(tx.TxnSignature, undefined);
+  const ticketed = k.innerEscrowFinishTx({
+    account: DEST, owner: OWNER, offerSequence: 18, condition: 'A0258020' + '11'.repeat(32) + '810120',
+    fulfillment, ticketSequence: 42,
+  });
+  assert.equal(ticketed.Sequence, 0);
+  assert.equal(ticketed.TicketSequence, 42);
+});
+
+test('fee math: EscrowFinish fulfillment cost and Batch = 2*base + inner fees + signers', () => {
+  const fulfillment = k.preimageSha256(Buffer.alloc(32, 1)).fulfillment;
+  assert.equal(fulfillment.length / 2, 36);
+  // 10 * (33 + 36/16) = 352.5, ceil 353
+  assert.equal(k.escrowFinishFeeDrops(fulfillment, 10), '353');
+  assert.equal(k.batchFeeDrops({ innerFeesDrops: ['353', '353'], baseFeeDrops: 10 }), '726');
+  assert.equal(k.batchFeeDrops({ innerFeesDrops: ['353', '353'], baseFeeDrops: 10, extraSignerCount: 1 }), '736');
+});
+
+test('batch refuses fewer than 2 or more than 8 inner requests', async () => {
+  const a = makeIntent({ offerSequence: 17 });
+  const nine = Array.from({ length: 9 }, (_, i) => makeIntent({ offerSequence: 20 + i, intentId: 'id-' + i }));
+  const one = await k.releaseBatch({
+    client: fakeBatchXrpl([a]), submitter: { address: DEST }, backend: backendFor([]),
+    registry: new k.MemoryPolicyRegistry(), requests: [{ intent: a.intent, contractAddress: a.contractAddress }],
+    trustMode: 'trusted-policy-party',
+  });
+  assert.equal(one.status, 'refused');
+  assert.match(one.reason, /batch-too-small/);
+  const many = await k.releaseBatch({
+    client: fakeBatchXrpl(nine), submitter: { address: DEST }, backend: backendFor([]),
+    registry: new k.MemoryPolicyRegistry(),
+    requests: nine.map((s) => ({ intent: s.intent, contractAddress: s.contractAddress })),
+    trustMode: 'trusted-policy-party',
+  });
+  assert.equal(many.status, 'refused');
+  assert.match(many.reason, /batch-too-large/);
+});
+
+test('ALLORNOTHING: two gated escrows settle; inner hashes carry ParentBatchID', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client, registry } = await release([a, b]);
+  assert.equal(r.status, 'settled', r.reason);
+  assert.equal(r.mode, 'ALLORNOTHING');
+  assert.equal(client.sent.length, 1);
+  const batch = client.sent[0];
+  assert.equal(batch.TransactionType, 'Batch');
+  assert.equal(batch.Flags, k.BATCH_MODE_FLAGS.ALLORNOTHING);
+  assert.equal(batch.RawTransactions.length, 2);
+  for (const raw of batch.RawTransactions) {
+    const inner = raw.RawTransaction;
+    assert.equal(inner.TransactionType, 'EscrowFinish');
+    assert.equal(inner.Fee, '0');
+    assert.equal(inner.SigningPubKey, '');
+    assert.equal(inner.Flags, k.TF_INNER_BATCH_TXN);
+    assert.equal(inner.Account, DEST);
+  }
+  assert.equal(batch.RawTransactions[0].RawTransaction.Sequence, 6);
+  assert.equal(batch.RawTransactions[1].RawTransaction.Sequence, 7);
+  assert.equal(batch.Sequence, 5);
+  assert.equal(r.outcomes.length, 2);
+  for (const o of r.outcomes) {
+    assert.equal(o.status, 'settled');
+    assert.equal(o.transactionResult, 'tesSUCCESS');
+    assert.equal(o.parentBatchId, r.batchHash);
+    assert.equal(o.validated, true);
+  }
+  assert.equal(registry.get('intent-a').state, 'settled');
+  assert.equal(registry.get('intent-b').state, 'settled');
+});
+
+test('per-escrow gate failure refuses the whole batch before submit', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], { rejectIndex: 1, rejectReason: 'not-proven' });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /midnight:/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('escrow mismatch on one request refuses the whole batch', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const client = fakeBatchXrpl([a, b]);
+  const orig = client.request;
+  client.request = async (req) => {
+    const res = await orig(req);
+    if (req.command === 'ledger_entry' && req.escrow.seq === 18) {
+      res.result.node = { ...res.result.node, Destination: OWNER };
+    }
+    return res;
+  };
+  const { r } = await release([a, b], { client });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /escrow-mismatch:Destination/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('mainnet intent in a batch is refused with mainnet-not-supported', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b', intent: { environment: 'mainnet' } });
+  const { r, client } = await release([a, b]);
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /mainnet-not-supported/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('ParentBatchID mismatch does not mark the registry settled', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry } = await release([a, b], {
+    xrpl: { innerResults: [{ result: 'tesSUCCESS' }, { result: 'tesSUCCESS', parentBatchId: 'C'.repeat(64) }] },
+  });
+  assert.equal(r.status, 'reconcile');
+  assert.equal(r.outcomes[1].reason, 'parent-batch-id-mismatch');
+  assert.notEqual(registry.get('intent-b').state, 'settled');
+  assert.equal(registry.get('intent-a').state, 'settled');
+});
+
+test('outer tesSUCCESS with ALLORNOTHING inner failure leaves both not-applied', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry } = await release([a, b], {
+    mode: 'ALLORNOTHING',
+    xrpl: { innerResults: [{ omit: true }, { omit: true }] },
+  });
+  assert.equal(r.batchResult, 'tesSUCCESS');
+  assert.equal(r.outcomes[0].status, 'not-applied');
+  assert.equal(r.outcomes[1].status, 'not-applied');
+  assert.notEqual(registry.get('intent-a').state, 'settled');
+  assert.notEqual(registry.get('intent-b').state, 'settled');
+});
+
+test('ONLYONE: first success settles; later inner is not-applied', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry, client } = await release([a, b], {
+    mode: 'ONLYONE',
+    xrpl: { innerResults: [{ result: 'tesSUCCESS' }, { omit: true }] },
+  });
+  assert.equal(client.sent[0].Flags, k.BATCH_MODE_FLAGS.ONLYONE);
+  assert.equal(r.status, 'partial');
+  assert.equal(r.outcomes[0].status, 'settled');
+  assert.equal(r.outcomes[1].status, 'not-applied');
+  assert.equal(registry.get('intent-a').state, 'settled');
+  assert.notEqual(registry.get('intent-b').state, 'settled');
+});
+
+test('UNTILFAILURE: success then tec failure; later skipped', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const c = makeIntent({ offerSequence: 19, intentId: 'intent-c' });
+  const { r, registry } = await release([a, b, c], {
+    mode: 'UNTILFAILURE',
+    xrpl: { innerResults: [{ result: 'tesSUCCESS' }, { result: 'tecCRYPTOCONDITION_ERROR' }, { omit: true }] },
+  });
+  assert.equal(r.status, 'partial');
+  assert.equal(r.outcomes[0].status, 'settled');
+  assert.equal(r.outcomes[1].status, 'failed');
+  assert.equal(r.outcomes[1].transactionResult, 'tecCRYPTOCONDITION_ERROR');
+  assert.equal(r.outcomes[2].status, 'not-applied');
+  assert.equal(registry.get('intent-a').state, 'settled');
+  assert.equal(registry.get('intent-b').state, 'failed');
+});
+
+test('INDEPENDENT: mixed tesSUCCESS and tec results settle only the successful inner', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry, client } = await release([a, b], {
+    mode: 'INDEPENDENT',
+    xrpl: { innerResults: [{ result: 'tesSUCCESS' }, { result: 'tecNO_TARGET' }] },
+  });
+  assert.equal(client.sent[0].Flags, k.BATCH_MODE_FLAGS.INDEPENDENT);
+  assert.equal(r.status, 'partial');
+  assert.equal(r.outcomes[0].status, 'settled');
+  assert.equal(r.outcomes[1].status, 'failed');
+  assert.equal(registry.get('intent-a').state, 'settled');
+  assert.equal(registry.get('intent-b').state, 'failed');
+});
+
+test('submit failure returns reconcile and submitted-unknown', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry } = await release([a, b], { xrpl: { failSubmit: true } });
+  assert.equal(r.status, 'reconcile');
+  assert.match(r.reason, /submit-outcome-unknown/);
+  assert.equal(registry.get('intent-a').state, 'submitted-unknown');
+});
+
+test('trust mode is required', async () => {
+  const a = makeIntent({ offerSequence: 17 });
+  const b = makeIntent({ offerSequence: 18 });
+  const r = await k.releaseBatch({
+    client: fakeBatchXrpl([a, b]), submitter: { address: DEST }, backend: backendFor([]),
+    registry: new k.MemoryPolicyRegistry(),
+    requests: [{ intent: a.intent, contractAddress: a.contractAddress }, { intent: b.intent, contractAddress: b.contractAddress }],
+    trustMode: 'nope',
+  });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /trust-mode-required/);
+});
+
+test('BatchReleaseCoordinator delegates to releaseBatch', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const registry = new k.MemoryPolicyRegistry();
+  registerAll(registry, [a, b]);
+  const entries = [a, b].map((s) => ({ contractAddress: s.contractAddress, ledger: ledgerFor(s) }));
+  const coord = new k.BatchReleaseCoordinator();
+  const r = await coord.release({
+    client: fakeBatchXrpl([a, b]),
+    submitter: { address: DEST },
+    backend: backendFor(entries),
+    registry,
+    requests: [a, b].map((s) => ({ intent: s.intent, contractAddress: s.contractAddress })),
+    trustMode: 'trusted-policy-party',
+  });
+  assert.equal(r.status, 'settled', r.reason);
+});
