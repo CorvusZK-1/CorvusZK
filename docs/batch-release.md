@@ -15,9 +15,9 @@ Confirmed 31 Dec 2026 against:
 
 A `Batch` must contain 2 to 8 inner transactions. One inner transaction is rejected (`temARRAY_EMPTY`). This SDK therefore accepts 2..8 escrow release requests, not 1.
 
-## Eligibility stays off-ledger, one check per escrow
+## Eligibility stays off-ledger; each escrow needs its own proof
 
-Each `SettlementIntent` binds exactly one XRPL owner, offer sequence, and destination, and one Midnight contract. The intent model has no multi-escrow proof. `releaseBatch` therefore runs one eligibility / registry / escrow inspection per request. One Midnight proof cannot cover several escrows.
+Each `SettlementIntent` binds exactly one XRPL owner, offer sequence, and destination, and one Midnight contract. The intent model has no multi-escrow proof. `releaseBatch` therefore runs the strict policy inspection and `verifyStrict` for each escrow request. Each escrow needs its own eligibility proof. One Midnight proof cannot cover several escrows.
 
 For each request the SDK runs the same gates as the existing strict path:
 
@@ -62,12 +62,13 @@ Batch atomicity is an XRPL ledger property of the chosen mode. It does not make 
 
 ## Limits
 
-- 2..8 inner transactions (XRPL minimum is 2).
-- Single-account only.
-- One eligibility check per escrow.
+- 2–8 escrows per batch (XRPL minimum is 2).
+- Single account only (no `BatchSigners`).
+- Each escrow needs its own eligibility proof (`inspectStrictReleasePolicy` and `verifyStrict` per request).
+- All-or-nothing atomicity is on the XRPL side only. Midnight eligibility stays off-ledger.
 - Outer `tesSUCCESS` is not proof that every escrow finished.
-- Eligibility remains off-ledger.
-- Unaudited. Testnet only. `mainnet-not-supported` stays on.
+- Midnight eligibility is simulated in the batch demos.
+- Unaudited. Testnet only. Mainnet refused (`mainnet-not-supported`).
 
 ## Demo
 
@@ -81,15 +82,13 @@ npm run example:batch-release-negative
 
 `examples/batch-release-negative-demo.mjs --live` is the opt-in negative path. It checks that a wrong preimage and a future `FinishAfter` refuse before submit, and that an ALLORNOTHING Batch whose inner finish fails on-ledger (one escrow finished out of band after inspection) reports no escrow as settled.
 
-Live XRPL testnet run after the `client.autofill(tx)` bind fix, 31 Dec 2026, simulated eligibility, ALLORNOTHING, two XRP escrows and one IOU TokenEscrow, all in ledger 943891:
+Live XRPL testnet run on merged `fd12f05`, 31 Dec 2026, simulated eligibility, ALLORNOTHING, two XRP escrows and one IOU TokenEscrow:
 
 | Transaction | Hash | Result | ParentBatchID |
 |---|---|---|---|
-| Outer Batch | [`7FA3EE63A1FA4726CB2056A0CDA1E5C6DC4180AF81E827E0FA80510471705A80`](https://testnet.xrpl.org/transactions/7FA3EE63A1FA4726CB2056A0CDA1E5C6DC4180AF81E827E0FA80510471705A80) | tesSUCCESS | — |
-| Inner EscrowFinish | [`234B9A4119FEC5A53E9D9FAA8B522DC584A5474A78E2E1A4A5B3346E8DBDAEFC`](https://testnet.xrpl.org/transactions/234B9A4119FEC5A53E9D9FAA8B522DC584A5474A78E2E1A4A5B3346E8DBDAEFC) | tesSUCCESS | outer hash |
-| Inner EscrowFinish | [`EB81619F15CC0EA00765DB669EB9102AE0A8DD839ADA09CBDE444B123E6DA1AF`](https://testnet.xrpl.org/transactions/EB81619F15CC0EA00765DB669EB9102AE0A8DD839ADA09CBDE444B123E6DA1AF) | tesSUCCESS | outer hash |
-| Inner EscrowFinish | [`834155AD99682FBFDCD1E0B91F4DFBAE912F5AB029F9DBCC80AB58795F8B63EE`](https://testnet.xrpl.org/transactions/834155AD99682FBFDCD1E0B91F4DFBAE912F5AB029F9DBCC80AB58795F8B63EE) | tesSUCCESS | outer hash |
+| Outer Batch | [`ECBDE3116F4F66A3ED6A854CD903884F3BB476E257E6955C72B44BC5CC3B0FA4`](https://testnet.xrpl.org/transactions/ECBDE3116F4F66A3ED6A854CD903884F3BB476E257E6955C72B44BC5CC3B0FA4) | tesSUCCESS | — |
+| Inner EscrowFinish (XRP) | [`94327C345670E17F20BD0BE3997CFCB970B3ED90EA170C0C70B571C6AD51458C`](https://testnet.xrpl.org/transactions/94327C345670E17F20BD0BE3997CFCB970B3ED90EA170C0C70B571C6AD51458C) | tesSUCCESS | outer hash |
+| Inner EscrowFinish (XRP) | [`E93DD70CDEE28F53E9284F3DE0BDFB93DEE227F708F6E06BE79E401A64129D52`](https://testnet.xrpl.org/transactions/E93DD70CDEE28F53E9284F3DE0BDFB93DEE227F708F6E06BE79E401A64129D52) | tesSUCCESS | outer hash |
+| Inner EscrowFinish (IOU) | [`273ED6A9728D3EB3DA4B47ECD67F7B339ACB6F0C3C9DA139593143416CA5E8A8`](https://testnet.xrpl.org/transactions/273ED6A9728D3EB3DA4B47ECD67F7B339ACB6F0C3C9DA139593143416CA5E8A8) | tesSUCCESS | outer hash |
 
-Negative live run, same day: wrong preimage and future `FinishAfter` refused before submit (submitter Sequence unchanged). ALLORNOTHING inner failure after an out-of-band finish: outer Batch [`0AB676A63E60CACBC517950FF92C3EDCCB05D34F06FCC7CFE3214CCBAADE7666`](https://testnet.xrpl.org/transactions/0AB676A63E60CACBC517950FF92C3EDCCB05D34F06FCC7CFE3214CCBAADE7666) validated `tesSUCCESS`; inner hashes `1C80C5F280C4720F012E660B300BCA6FDDA6CEBE33C2BDA4EFC101666333BE68` and `A326C3C0BEA0390C53910AD9C0155D78B21B679AF292D80998A87FF10C406AD7` were not in the ledger; `releaseBatch` reported `not-applied` and no escrow settled.
-
-Earlier recorded run, 31 Dec 2026, ledger 934613: outer Batch [`1D3A75C8F1EAE90682062C19C2E85638683B01AF3ABF018D8642ED0C0B6D096F`](https://testnet.xrpl.org/transactions/1D3A75C8F1EAE90682062C19C2E85638683B01AF3ABF018D8642ED0C0B6D096F); inner EscrowFinish [`25B930E87B88EFB67105D4D8152B6952636FC40DA7347A81326B5F1E9856D1B0`](https://testnet.xrpl.org/transactions/25B930E87B88EFB67105D4D8152B6952636FC40DA7347A81326B5F1E9856D1B0), [`98933E1D36ECC3BFEEE32408EFB6C1D108AD003A22D1C49D96162F6701FBDE97`](https://testnet.xrpl.org/transactions/98933E1D36ECC3BFEEE32408EFB6C1D108AD003A22D1C49D96162F6701FBDE97), [`6721D53D307783F8EE8A1C2BCEABA4456797B69746B693700B43A35FD33B8CCA`](https://testnet.xrpl.org/transactions/6721D53D307783F8EE8A1C2BCEABA4456797B69746B693700B43A35FD33B8CCA).
+Negative live run, same day: wrong preimage and future `FinishAfter` refused before submit (no Batch sent). ALLORNOTHING inner failure after an out-of-band finish: outer Batch [`876CDF2B0219452825237535E7C56A890F6EDB3C08B6C82BF6E874A957F4D3F1`](https://testnet.xrpl.org/transactions/876CDF2B0219452825237535E7C56A890F6EDB3C08B6C82BF6E874A957F4D3F1) validated `tesSUCCESS`; inner hashes [`79E1446CE74991011125E54ADC5EFA314594C701D8DF7461AD7F5F204C123133`](https://testnet.xrpl.org/transactions/79E1446CE74991011125E54ADC5EFA314594C701D8DF7461AD7F5F204C123133) and [`2F0FE54EF0239AD52FA0693238ED57FC6E03048E1ED11CCDA91E814FF2DBD5F3`](https://testnet.xrpl.org/transactions/2F0FE54EF0239AD52FA0693238ED57FC6E03048E1ED11CCDA91E814FF2DBD5F3) were not applied (`txnNotFound`); `releaseBatch` reported no escrow settled.
