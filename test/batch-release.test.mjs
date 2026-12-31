@@ -465,6 +465,75 @@ test('threshold collector ignores an invalid share and finishes on a matching qu
   assert.ok(Date.now() - started < 500, 'collection should finish before the slow verifier');
 });
 
+test('releaseBatch calls autofill and submitAndWait bound to the client', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const inner = fakeBatchXrpl([a, b]);
+  // xrpl.js Client methods read `this` (autofill uses this.networkID). An unbound copy throws.
+  const client = {
+    marker: 'xrpl-client',
+    sent: inner.sent,
+    async request(req) {
+      if (this?.marker !== 'xrpl-client') throw new Error('unbound request');
+      return inner.request(req);
+    },
+    async autofill(tx) {
+      if (this?.marker !== 'xrpl-client') {
+        throw new TypeError("Cannot read properties of undefined (reading 'networkID')");
+      }
+      return { ...tx, Fee: tx.Fee ?? '726', LastLedgerSequence: 200 };
+    },
+    async submitAndWait(tx, opts) {
+      if (this?.marker !== 'xrpl-client') throw new Error('unbound submitAndWait');
+      return inner.submitAndWait(tx, opts);
+    },
+  };
+  const { r } = await release([a, b], { client });
+  assert.equal(r.status, 'settled', r.reason);
+  assert.equal(client.sent.length, 1);
+  assert.equal(client.sent[0].TransactionType, 'Batch');
+  assert.equal(client.sent[0].Fee, '726');
+});
+
+test('wrong revealed preimage refuses the whole batch before submit', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client, registry } = await release([a, b], {
+    ledgers: [
+      ledgerFor(a),
+      ledgerFor(b, { ledger: { revealedPreimage: '11'.repeat(32) } }),
+    ],
+  });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /revealed-preimage-does-not-open-condition/);
+  assert.equal(client.sent.length, 0);
+  assert.equal(r.outcomes.every((o) => o.status === 'not-applied'), true);
+  assert.notEqual(registry.get('intent-a').state, 'settled');
+  assert.notEqual(registry.get('intent-b').state, 'settled');
+});
+
+test('FinishAfter in the future refuses the whole batch before submit', async () => {
+  const future = nowSec() - RIPPLE_EPOCH + 1800;
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b', intent: { finishAfter: future } });
+  const client = fakeBatchXrpl([a, b]);
+  const orig = client.request;
+  client.request = async (req) => {
+    const res = await orig(req);
+    if (req.command === 'ledger_entry' && req.escrow.seq === 18) {
+      res.result.node = { ...res.result.node, FinishAfter: future };
+    }
+    return res;
+  };
+  const { r, registry } = await release([a, b], { client });
+  assert.equal(r.status, 'pending');
+  assert.match(r.reason, /finish-after-not-reached/);
+  assert.equal(client.sent.length, 0);
+  assert.equal(r.outcomes.every((o) => o.status === 'not-applied'), true);
+  assert.notEqual(registry.get('intent-a').state, 'settled');
+  assert.notEqual(registry.get('intent-b').state, 'settled');
+});
+
 test('BatchReleaseCoordinator delegates to releaseBatch', async () => {
   const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
   const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });

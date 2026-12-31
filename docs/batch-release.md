@@ -74,15 +74,22 @@ Batch atomicity is an XRPL ledger property of the chosen mode. It does not make 
 ```bash
 npm run build
 npm run example:batch-release
+npm run example:batch-release-negative
 ```
 
 `examples/batch-release-demo.mjs --live` faucet-funds XRPL testnet wallets, creates at least two XRP crypto-condition escrows, and tries one IOU TokenEscrow when the issuer flag can be set. The Midnight check in that demo is **simulated**: a local stub `StrictBackend` returns verified state. It is not a Midnight Preview proof. The script prints the outer Batch hash and each inner EscrowFinish hash, result, and `ParentBatchID`. It does not print preimages, fulfillments, or seeds.
 
-Live XRPL testnet run, 31 Dec 2026, simulated eligibility, ALLORNOTHING, two XRP escrows and one IOU TokenEscrow, all in ledger 934613:
+`examples/batch-release-negative-demo.mjs --live` is the opt-in negative path. It checks that a wrong preimage and a future `FinishAfter` refuse before submit, and that an ALLORNOTHING Batch whose inner finish fails on-ledger (one escrow finished out of band after inspection) reports no escrow as settled.
+
+Live XRPL testnet run after the `client.autofill(tx)` bind fix, 31 Dec 2026, simulated eligibility, ALLORNOTHING, two XRP escrows and one IOU TokenEscrow, all in ledger 943891:
 
 | Transaction | Hash | Result | ParentBatchID |
 |---|---|---|---|
-| Outer Batch | [`1D3A75C8F1EAE90682062C19C2E85638683B01AF3ABF018D8642ED0C0B6D096F`](https://testnet.xrpl.org/transactions/1D3A75C8F1EAE90682062C19C2E85638683B01AF3ABF018D8642ED0C0B6D096F) | tesSUCCESS | — |
-| Inner EscrowFinish | [`25B930E87B88EFB67105D4D8152B6952636FC40DA7347A81326B5F1E9856D1B0`](https://testnet.xrpl.org/transactions/25B930E87B88EFB67105D4D8152B6952636FC40DA7347A81326B5F1E9856D1B0) | tesSUCCESS | outer hash |
-| Inner EscrowFinish | [`98933E1D36ECC3BFEEE32408EFB6C1D108AD003A22D1C49D96162F6701FBDE97`](https://testnet.xrpl.org/transactions/98933E1D36ECC3BFEEE32408EFB6C1D108AD003A22D1C49D96162F6701FBDE97) | tesSUCCESS | outer hash |
-| Inner EscrowFinish | [`6721D53D307783F8EE8A1C2BCEABA4456797B69746B693700B43A35FD33B8CCA`](https://testnet.xrpl.org/transactions/6721D53D307783F8EE8A1C2BCEABA4456797B69746B693700B43A35FD33B8CCA) | tesSUCCESS | outer hash |
+| Outer Batch | [`7FA3EE63A1FA4726CB2056A0CDA1E5C6DC4180AF81E827E0FA80510471705A80`](https://testnet.xrpl.org/transactions/7FA3EE63A1FA4726CB2056A0CDA1E5C6DC4180AF81E827E0FA80510471705A80) | tesSUCCESS | — |
+| Inner EscrowFinish | [`234B9A4119FEC5A53E9D9FAA8B522DC584A5474A78E2E1A4A5B3346E8DBDAEFC`](https://testnet.xrpl.org/transactions/234B9A4119FEC5A53E9D9FAA8B522DC584A5474A78E2E1A4A5B3346E8DBDAEFC) | tesSUCCESS | outer hash |
+| Inner EscrowFinish | [`EB81619F15CC0EA00765DB669EB9102AE0A8DD839ADA09CBDE444B123E6DA1AF`](https://testnet.xrpl.org/transactions/EB81619F15CC0EA00765DB669EB9102AE0A8DD839ADA09CBDE444B123E6DA1AF) | tesSUCCESS | outer hash |
+| Inner EscrowFinish | [`834155AD99682FBFDCD1E0B91F4DFBAE912F5AB029F9DBCC80AB58795F8B63EE`](https://testnet.xrpl.org/transactions/834155AD99682FBFDCD1E0B91F4DFBAE912F5AB029F9DBCC80AB58795F8B63EE) | tesSUCCESS | outer hash |
+
+Negative live run, same day: wrong preimage and future `FinishAfter` refused before submit (submitter Sequence unchanged). ALLORNOTHING inner failure after an out-of-band finish: outer Batch [`0AB676A63E60CACBC517950FF92C3EDCCB05D34F06FCC7CFE3214CCBAADE7666`](https://testnet.xrpl.org/transactions/0AB676A63E60CACBC517950FF92C3EDCCB05D34F06FCC7CFE3214CCBAADE7666) validated `tesSUCCESS`; inner hashes `1C80C5F280C4720F012E660B300BCA6FDDA6CEBE33C2BDA4EFC101666333BE68` and `A326C3C0BEA0390C53910AD9C0155D78B21B679AF292D80998A87FF10C406AD7` were not in the ledger; `releaseBatch` reported `not-applied` and no escrow settled.
+
+Earlier recorded run, 31 Dec 2026, ledger 934613: outer Batch [`1D3A75C8F1EAE90682062C19C2E85638683B01AF3ABF018D8642ED0C0B6D096F`](https://testnet.xrpl.org/transactions/1D3A75C8F1EAE90682062C19C2E85638683B01AF3ABF018D8642ED0C0B6D096F); inner EscrowFinish [`25B930E87B88EFB67105D4D8152B6952636FC40DA7347A81326B5F1E9856D1B0`](https://testnet.xrpl.org/transactions/25B930E87B88EFB67105D4D8152B6952636FC40DA7347A81326B5F1E9856D1B0), [`98933E1D36ECC3BFEEE32408EFB6C1D108AD003A22D1C49D96162F6701FBDE97`](https://testnet.xrpl.org/transactions/98933E1D36ECC3BFEEE32408EFB6C1D108AD003A22D1C49D96162F6701FBDE97), [`6721D53D307783F8EE8A1C2BCEABA4456797B69746B693700B43A35FD33B8CCA`](https://testnet.xrpl.org/transactions/6721D53D307783F8EE8A1C2BCEABA4456797B69746B693700B43A35FD33B8CCA).
