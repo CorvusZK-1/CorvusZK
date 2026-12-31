@@ -476,18 +476,20 @@ export async function releaseBatch(o) {
             baseFeeDrops: baseFee,
             extraSignerCount: o.extraSignerCount ?? 0,
         });
-        const autofill = o.client.autofill;
+        // Call autofill on the client object. Copying the method and invoking it unbound
+        // drops `this`, which breaks xrpl.js Client.autofill (`this.networkID`).
+        const canAutofill = typeof o.client.autofill === 'function';
         let batchTx = {
             TransactionType: 'Batch',
             Account: o.submitter.address,
             Flags: BATCH_MODE_FLAGS[mode],
             Sequence: outerSeq,
             RawTransactions: innerTxs.map((RawTransaction) => ({ RawTransaction })),
-            ...(typeof autofill === 'function' ? {} : { Fee: feeDrops }),
+            ...(canAutofill ? {} : { Fee: feeDrops }),
         };
-        if (typeof autofill === 'function') {
+        if (canAutofill) {
             try {
-                batchTx = await autofill(batchTx);
+                batchTx = await o.client.autofill(batchTx);
             }
             catch {
                 wipePrepared(prepared);
