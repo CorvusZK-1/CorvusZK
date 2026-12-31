@@ -17,7 +17,7 @@ import * as xrpl from 'xrpl';
 import { preimageSha256 } from './crypto-condition.js';
 import { RegistryConflict } from './registry.js';
 import { TRUST_MODE, credentialAvailable, inspectStrictReleasePolicy, inspectXrplEscrow, thresholdOnlyDenial, } from './strict-release.js';
-import { reconstructAndCheckCondition, } from './threshold-release.js';
+import { isValidThresholdShare, reconstructAndCheckCondition, } from './threshold-release.js';
 import { zeroize, zeroizeShares } from './shamir.js';
 export const TF_INNER_BATCH_TXN = 0x40000000;
 export const BATCH_MIN_INNER = 2;
@@ -116,8 +116,6 @@ async function collectThresholdFulfillment(o, req, gate) {
     if (gate.ledger.proven !== true) {
         return { ok: false, result: { status: 'pending', reason: 'midnight:predicate-not-proven-on-chain' } };
     }
-    const shares = [];
-    const seen = new Set();
     const timeoutMs = Number.isFinite(t.verifierTimeoutMs) && t.verifierTimeoutMs > 0
         ? t.verifierTimeoutMs
         : 10_000;
@@ -132,31 +130,81 @@ async function collectThresholdFulfillment(o, req, gate) {
         contractTemplate: req.contractTemplate ?? o.contractTemplate,
         requireThresholdOnly: t.requireThresholdOnly === true,
     };
-    await Promise.all(t.verifiers.map(async (verifier) => {
-        const pending = Promise.resolve()
-            .then(() => verifier.releaseShare(reqShare))
-            .catch(() => ({ ok: false, reason: 'verifier-unavailable' }));
-        const released = await Promise.race([
-            pending,
-            new Promise((resolve) => {
-                setTimeout(() => resolve({ ok: false, reason: 'verifier-timeout' }), timeoutMs);
-            }),
-        ]);
-        if (released?.ok && released.share && !seen.has(released.share.x)) {
-            seen.add(released.share.x);
-            shares.push({ x: released.share.x, y: Uint8Array.from(released.share.y) });
+    const collected = await new Promise((resolve) => {
+        const shares = [];
+        const seen = new Set();
+        const cancels = [];
+        let remaining = t.verifiers.length;
+        let finished = false;
+        const finish = (opened) => {
+            if (finished)
+                return;
+            finished = true;
+            for (const cancel of cancels)
+                cancel();
+            resolve({ shares, opened });
+        };
+        const consider = () => {
+            if (shares.length < t.threshold)
+                return;
+            const opened = reconstructAndCheckCondition(shares, t.threshold, gate.intent.condition);
+            if (opened.ok)
+                finish({ preimage: opened.preimage, fulfillment: opened.fulfillment });
+        };
+        for (const verifier of t.verifiers) {
+            const pending = Promise.resolve()
+                .then(() => verifier.releaseShare(reqShare))
+                .catch(() => ({ ok: false, reason: 'verifier-unavailable' }));
+            let timer;
+            const timed = new Promise((resolveShare, reject) => {
+                timer = setTimeout(() => reject(new Error('verifier-timeout')), timeoutMs);
+                pending.then(resolveShare, reject);
+            });
+            cancels.push(() => {
+                if (timer)
+                    clearTimeout(timer);
+            });
+            timed
+                .then((released) => {
+                if (finished)
+                    return;
+                if (released?.ok && isValidThresholdShare(released.share) && !seen.has(released.share.x)) {
+                    seen.add(released.share.x);
+                    shares.push({ x: released.share.x, y: Uint8Array.from(released.share.y) });
+                    consider();
+                }
+            })
+                .catch(() => {
+                // Timeout or unexpected failure: treat as unavailable.
+            })
+                .finally(() => {
+                remaining -= 1;
+                if (!finished && remaining === 0)
+                    finish();
+            });
         }
-    }));
-    if (shares.length < t.threshold) {
-        zeroizeShares(shares);
-        return { ok: false, result: { status: 'refused', reason: 'quorum-not-met' } };
+        if (t.verifiers.length === 0)
+            finish();
+    });
+    if (!collected.opened) {
+        zeroizeShares(collected.shares);
+        const opened = collected.shares.length < t.threshold
+            ? { ok: false, reason: 'quorum-not-met' }
+            : reconstructAndCheckCondition(collected.shares, t.threshold, gate.intent.condition);
+        return { ok: false, result: { status: 'refused', reason: opened.ok ? 'quorum-not-met' : opened.reason } };
     }
-    const opened = reconstructAndCheckCondition(shares, t.threshold, gate.intent.condition);
-    if (!opened.ok) {
+    return {
+        ok: true,
+        fulfillment: collected.opened.fulfillment,
+        reconstructed: collected.opened.preimage,
+        shares: collected.shares,
+    };
+}
+function wipeThresholdMaterial(reconstructed, shares) {
+    if (reconstructed)
+        zeroize(reconstructed);
+    if (shares)
         zeroizeShares(shares);
-        return { ok: false, result: { status: 'refused', reason: opened.reason } };
-    }
-    return { ok: true, fulfillment: opened.fulfillment, reconstructed: opened.preimage, shares };
 }
 async function prepareOne(o, req) {
     const inspectOpts = {
@@ -202,24 +250,28 @@ async function prepareOne(o, req) {
         }
         fulfillment = opened.fulfillment;
     }
+    const fail = (result) => {
+        wipeThresholdMaterial(reconstructed, collectedShares);
+        return { ok: false, result, intentId: intent.intentId };
+    };
     const credNull = String(ledger.credentialNullifier ?? '');
     if (!credentialAvailable(o.registry, credNull, intent.intentId)) {
         const owner = o.registry.credentialOwner(credNull);
         if (owner && owner !== intent.intentId) {
-            return { ok: false, result: { status: 'refused', reason: 'credential-already-used' }, intentId: intent.intentId };
+            return fail({ status: 'refused', reason: 'credential-already-used' });
         }
-        return { ok: false, result: { status: 'refused', reason: 'credential-nullifier-missing' }, intentId: intent.intentId };
+        return fail({ status: 'refused', reason: 'credential-nullifier-missing' });
     }
     const rec = o.registry.get(intent.intentId);
     if (rec?.state === 'submitted-unknown' || rec?.state === 'submitting') {
         const prior = await inspectXrplEscrow(o.client, intent, nowSec);
         if (prior)
-            return { ok: false, result: prior, intentId: intent.intentId };
+            return fail(prior);
     }
     const xrplFail = await inspectXrplEscrow(o.client, intent, nowSec);
     if (xrplFail)
-        return { ok: false, result: xrplFail, intentId: intent.intentId };
-    return { ok: true, prepared: { request: req, intent, fulfillment, reconstructed, collectedShares } };
+        return fail(xrplFail);
+    return { ok: true, prepared: { request: req, intent, fulfillment, credNull, reconstructed, collectedShares } };
 }
 function wipePrepared(items) {
     for (const item of items) {
@@ -230,12 +282,19 @@ function wipePrepared(items) {
         item.fulfillment = '';
     }
 }
-async function lookupInner(client, hash) {
+async function lookupInner(client, hash, ledgerIndex) {
+    const searchedAllOf = (value) => value?.searched_all === true;
     try {
-        const tx = await client.request({ command: 'tx', transaction: hash, binary: false });
+        const req = { command: 'tx', transaction: hash, binary: false };
+        if (ledgerIndex != null) {
+            req.min_ledger = ledgerIndex;
+            req.max_ledger = ledgerIndex;
+        }
+        const tx = await client.request(req);
         const r = tx?.result ?? tx;
-        if (r?.error === 'txnNotFound' || tx?.error === 'txnNotFound')
-            return { found: false };
+        if (r?.error === 'txnNotFound' || tx?.error === 'txnNotFound') {
+            return { found: false, searchedAll: searchedAllOf(r) || searchedAllOf(tx) };
+        }
         const meta = r?.meta ?? {};
         const code = meta.TransactionResult ?? r?.TransactionResult;
         return {
@@ -246,14 +305,18 @@ async function lookupInner(client, hash) {
         };
     }
     catch (e) {
-        const code = e?.data?.error ?? e?.error;
+        const data = e?.data;
+        const code = data?.error ?? e?.error;
         if (code === 'txnNotFound')
-            return { found: false };
+            return { found: false, searchedAll: searchedAllOf(data) || searchedAllOf(e) };
         throw e;
     }
 }
 function outcomeFromLookup(intentId, innerHash, batchHash, lookup) {
     if (!lookup.found) {
+        if (!lookup.searchedAll) {
+            return { intentId, status: 'reconcile', reason: 'inner-lookup-incomplete', innerHash };
+        }
         return { intentId, status: 'not-applied', reason: 'inner-not-in-ledger', innerHash };
     }
     if (lookup.parentBatchId && lookup.parentBatchId.toUpperCase() !== batchHash.toUpperCase()) {
@@ -370,27 +433,9 @@ export async function releaseBatch(o) {
             prepared.push(one.prepared);
         }
         // Claim credentials only after every escrow passed inspection.
-        for (let i = 0; i < prepared.length; i++) {
-            const req = prepared[i].request;
-            const gate = await inspectStrictReleasePolicy({
-                client: o.client,
-                backend: o.backend,
-                registry: o.registry,
-                intent: req.intent,
-                contractAddress: req.contractAddress,
-                trustMode: o.trustMode,
-                now: o.now,
-                contractTemplate: req.contractTemplate ?? o.contractTemplate,
-                requirePreimageRevealed: req.threshold ? false : undefined,
-                requireThresholdOnly: req.threshold?.requireThresholdOnly === true,
-            });
-            if (!gate.ok) {
-                wipePrepared(prepared);
-                return resBatch(gate.result.status, gate.result.reason, mode);
-            }
-            const credNull = String(gate.ledger.credentialNullifier ?? '');
+        for (const item of prepared) {
             try {
-                o.registry.claimCredential(credNull, prepared[i].intent.intentId);
+                o.registry.claimCredential(item.credNull, item.intent.intentId);
             }
             catch (e) {
                 wipePrepared(prepared);
@@ -431,21 +476,31 @@ export async function releaseBatch(o) {
             baseFeeDrops: baseFee,
             extraSignerCount: o.extraSignerCount ?? 0,
         });
+        const autofill = o.client.autofill;
         let batchTx = {
             TransactionType: 'Batch',
             Account: o.submitter.address,
             Flags: BATCH_MODE_FLAGS[mode],
             Sequence: outerSeq,
-            Fee: feeDrops,
             RawTransactions: innerTxs.map((RawTransaction) => ({ RawTransaction })),
+            ...(typeof autofill === 'function' ? {} : { Fee: feeDrops }),
         };
-        if (typeof o.client.autofill === 'function') {
+        if (typeof autofill === 'function') {
             try {
-                batchTx = await o.client.autofill(batchTx);
+                batchTx = await autofill(batchTx);
             }
             catch {
                 wipePrepared(prepared);
                 return resBatch('unavailable', 'xrpl-autofill-failed', mode);
+            }
+        }
+        const finalFeeDrops = String(batchTx.Fee ?? feeDrops);
+        const maxFeeXrp = o.client.maxFeeXRP;
+        if (maxFeeXrp) {
+            const maxDrops = Number(xrpl.xrpToDrops(maxFeeXrp));
+            if (Number.isFinite(maxDrops) && Number(finalFeeDrops) > maxDrops) {
+                wipePrepared(prepared);
+                return resBatch('refused', 'fee-exceeds-max', mode, { feeDrops: finalFeeDrops });
             }
         }
         const filledInners = (batchTx.RawTransactions ?? []).map((r) => r.RawTransaction);
@@ -475,20 +530,21 @@ export async function releaseBatch(o) {
             for (const item of prepared)
                 o.registry.setState(item.intent.intentId, 'submitted-unknown', { txHash: batchHash });
             wipePrepared(prepared);
-            return resBatch('reconcile', 'batch-not-validated', mode, { batchHash, batchResult, feeDrops });
+            return resBatch('reconcile', 'batch-not-validated', mode, { batchHash, batchResult, feeDrops: finalFeeDrops });
         }
         if (batchResult && batchResult !== 'tesSUCCESS') {
             for (const item of prepared)
                 o.registry.setState(item.intent.intentId, 'failed', { txHash: batchHash, reason: batchResult });
             wipePrepared(prepared);
-            return resBatch('reconcile', `batch-result:${batchResult}`, mode, { batchHash, batchResult, feeDrops });
+            return resBatch('reconcile', `batch-result:${batchResult}`, mode, { batchHash, batchResult, feeDrops: finalFeeDrops });
         }
+        const batchLedger = Number(submitted?.result?.ledger_index ?? submitted?.result?.ledger_index);
         const outcomes = [];
         for (let i = 0; i < prepared.length; i++) {
             const item = prepared[i];
             let lookup;
             try {
-                lookup = await lookupInner(o.client, innerHashes[i]);
+                lookup = await lookupInner(o.client, innerHashes[i], Number.isInteger(batchLedger) ? batchLedger : undefined);
             }
             catch {
                 o.registry.setState(item.intent.intentId, 'submitted-unknown', { txHash: innerHashes[i] });
@@ -519,15 +575,15 @@ export async function releaseBatch(o) {
         const settled = outcomes.filter((x) => x.status === 'settled').length;
         const reconcile = outcomes.some((x) => x.status === 'reconcile');
         if (reconcile) {
-            return resBatch('reconcile', 'inner-outcome-needs-reconcile', mode, { batchHash, batchResult, feeDrops, outcomes });
+            return resBatch('reconcile', 'inner-outcome-needs-reconcile', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
         }
         if (settled === outcomes.length) {
-            return resBatch('settled', 'ok', mode, { batchHash, batchResult, feeDrops, outcomes });
+            return resBatch('settled', 'ok', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
         }
         if (settled === 0) {
-            return resBatch('refused', 'no-inner-escrow-settled', mode, { batchHash, batchResult, feeDrops, outcomes });
+            return resBatch('refused', 'no-inner-escrow-settled', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
         }
-        return resBatch('partial', 'some-inner-escrows-settled', mode, { batchHash, batchResult, feeDrops, outcomes });
+        return resBatch('partial', 'some-inner-escrows-settled', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
     }
     catch (e) {
         wipePrepared(prepared);

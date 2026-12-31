@@ -105,7 +105,7 @@ function fakeBatchXrpl(escrows, over = {}) {
         const rec = innerByHash.get(String(r.transaction).toUpperCase()) ?? innerByHash.get(r.transaction);
         if (!rec) {
           const e = new Error('txnNotFound');
-          e.data = { error: 'txnNotFound' };
+          e.data = { error: 'txnNotFound', searched_all: over.searchedAll !== false };
           throw e;
         }
         return { result: rec };
@@ -135,6 +135,7 @@ function fakeBatchXrpl(escrows, over = {}) {
         result: {
           hash: batchHash,
           validated: over.batchValidated !== false,
+          ledger_index: over.ledgerIndex ?? 100,
           Fee: tx.Fee,
           meta: { TransactionResult: over.batchResult ?? 'tesSUCCESS' },
         },
@@ -383,6 +384,85 @@ test('trust mode is required', async () => {
   });
   assert.equal(r.status, 'refused');
   assert.match(r.reason, /trust-mode-required/);
+});
+
+test('txnNotFound without searched_all stays reconcile', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry } = await release([a, b], {
+    xrpl: { innerResults: [{ omit: true }, { omit: true }], searchedAll: false },
+  });
+  assert.equal(r.status, 'reconcile');
+  assert.equal(r.outcomes[0].reason, 'inner-lookup-incomplete');
+  assert.equal(registry.get('intent-a').state, 'submitted-unknown');
+});
+
+test('fee above maxFeeXRP is refused before submit', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const client = fakeBatchXrpl([a, b]);
+  client.maxFeeXRP = '0.000001';
+  const { r } = await release([a, b], { client });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /fee-exceeds-max/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('threshold collector ignores an invalid share and finishes on a matching quorum', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const sharesA = k.splitPreimage(a.preimage, { threshold: 2, shares: 3 });
+  const sharesB = k.splitPreimage(b.preimage, { threshold: 2, shares: 3 });
+  const holder = (share, delayMs = 0) => ({
+    id: 'v' + share.x,
+    releaseShare: async () => {
+      if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+      return { ok: true, share };
+    },
+  });
+  const registry = new k.MemoryPolicyRegistry();
+  registerAll(registry, [a, b]);
+  const backend = backendFor([a, b].map((s) => ({
+    contractAddress: s.contractAddress,
+    ledger: ledgerFor(s, { ledger: { preimageRevealed: false, revealedPreimage: undefined } }),
+  })));
+  // Threshold path still needs proven + credential nullifier; inspect uses requirePreimageRevealed false.
+  const client = fakeBatchXrpl([a, b]);
+  const started = Date.now();
+  const r = await k.releaseBatch({
+    client,
+    submitter: { address: DEST },
+    backend,
+    registry,
+    trustMode: 'trusted-policy-party',
+    requests: [
+      {
+        intent: a.intent,
+        contractAddress: a.contractAddress,
+        threshold: {
+          threshold: 2,
+          verifierTimeoutMs: 1000,
+          verifiers: [
+            { id: 'bad', releaseShare: async () => ({ ok: true, share: { x: 1, y: new Uint8Array(0) } }) },
+            holder(sharesA[0]),
+            holder(sharesA[1]),
+            holder(sharesA[2], 800),
+          ],
+        },
+      },
+      {
+        intent: b.intent,
+        contractAddress: b.contractAddress,
+        threshold: {
+          threshold: 2,
+          verifierTimeoutMs: 1000,
+          verifiers: [holder(sharesB[0]), holder(sharesB[1]), holder(sharesB[2], 800)],
+        },
+      },
+    ],
+  });
+  assert.equal(r.status, 'settled', r.reason);
+  assert.ok(Date.now() - started < 500, 'collection should finish before the slow verifier');
 });
 
 test('BatchReleaseCoordinator delegates to releaseBatch', async () => {

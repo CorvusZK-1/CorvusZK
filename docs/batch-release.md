@@ -42,7 +42,7 @@ Each inner `EscrowFinish`:
 - no `TxnSignature` / `Signers`;
 - `Sequence` greater than zero, or `TicketSequence` with `Sequence` 0.
 
-Inner sequences for a single account start at the outer `Batch` sequence plus one. The outer fee is `(base fee × 2) + sum of inner base fees + (base fee × extra signatures)`. `EscrowFinish` with a fulfillment costs more than a plain 10-drop payment; the SDK uses the same formula as xrpl.js autofill. If the connected client exposes `autofill`, that helper may fill remaining fields.
+Inner sequences for a single account start at the outer `Batch` sequence plus one. The outer fee is `(base fee × 2) + sum of inner base fees + (base fee × extra signatures)`. `EscrowFinish` with a fulfillment costs more than a plain 10-drop payment; the SDK uses the same formula as xrpl.js autofill. If the connected client exposes `autofill`, that helper fills the outer fee so `client.maxFeeXRP` still applies. Without autofill, the SDK computes the same fee and refuses a value above `maxFeeXRP` when that limit is set.
 
 This release builds **single-account** batches only: every inner `Account` is the submitter. Multi-account `BatchSigners` is not implemented.
 
@@ -53,6 +53,8 @@ The outer `Batch` can validate as `tesSUCCESS` even when inner transactions fail
 - the inner transaction is present and `validated`;
 - its own `TransactionResult`;
 - `ParentBatchID` equals the outer Batch hash.
+
+An inner hash is treated as `not-applied` only when the `tx` lookup reports `searched_all: true` for the outer Batch ledger. If the server cannot confirm that search, the escrow stays `reconcile`.
 
 Per-escrow outcomes are `settled`, `failed` (with the inner code), `not-applied` (not committed, which is normal for skipped or rolled-back inners), or `reconcile`. The registry is marked `settled` only when that inner `EscrowFinish` succeeded. A submit whose outcome is unknown marks each intent `submitted-unknown` and returns `reconcile`, matching the single-release path. A retry re-reads each escrow before submitting again.
 
