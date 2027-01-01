@@ -35,7 +35,7 @@ function ledgerFor(s, over = {}) {
     preimageRevealed: true,
     revealedPreimage: Buffer.from(s.preimage).toString('hex'),
     credentialNullifier: over.nullifier ?? crypto.randomBytes(32).toString('hex'),
-    intentHash: k.intentHashV2(s.intent),
+    intentHash: k.settlementIntentHash(s.intent),
     ...over.ledger,
   };
 }
@@ -72,34 +72,98 @@ function backendFor(entries) {
   };
 }
 
+function rippleNow() {
+  return Math.floor(Date.now() / 1000) - RIPPLE_EPOCH;
+}
+
 function fakeBatchXrpl(escrows, over = {}) {
   const sent = [];
   const nodes = new Map(escrows.map((s) => [`${s.intent.owner}:${s.intent.offerSequence}`, {
     LedgerEntryType: 'Escrow',
     Account: s.intent.owner,
     Destination: s.intent.destination,
-    Amount: s.intent.amountDrops ?? '25000000',
+    Amount: s.intent.amountDrops ?? (s.intent.amount ? undefined : '25000000'),
     Condition: s.intent.condition,
     CancelAfter: s.intent.cancelAfter,
+    FinishAfter: s.intent.finishAfter ?? undefined,
+    DestinationTag: s.intent.destinationTag ?? undefined,
     ...(over.node ?? {}),
   }]));
+  if (over.amounts) {
+    for (const s of escrows) {
+      const node = nodes.get(`${s.intent.owner}:${s.intent.offerSequence}`);
+      if (node && over.amounts[s.intent.offerSequence] != null) node.Amount = over.amounts[s.intent.offerSequence];
+    }
+  }
   const innerByHash = new Map();
   let failSubmit = over.failSubmit === true;
+  let escrowReads = 0;
+  const accounts = over.accounts ?? {};
   return {
     sent,
     innerByHash,
+    nodes,
     request: async (r) => {
-      if (r.command === 'server_info') return { result: { info: { network_id: over.networkId ?? 1 } } };
+      if (r.command === 'server_info') {
+        return {
+          result: {
+            info: {
+              network_id: over.networkId ?? 1,
+              validated_ledger: { reserve_base_xrp: 1, reserve_inc_xrp: 0.2, seq: over.ledgerIndex ?? 100 },
+            },
+          },
+        };
+      }
+      if (r.command === 'ledger') {
+        return {
+          result: {
+            validated: true,
+            ledger_index: over.ledgerIndex ?? 100,
+            ledger: { ledger_index: over.ledgerIndex ?? 100, close_time: over.closeTime ?? rippleNow() },
+          },
+        };
+      }
       if (r.command === 'fee') return { result: { drops: { base_fee: '10', open_ledger_fee: '10' } } };
-      if (r.command === 'account_info') return { result: { account_data: { Sequence: over.sequence ?? 5 } } };
+      if (r.command === 'account_info') {
+        const extra = accounts[r.account] ?? {};
+        return {
+          result: {
+            account_data: {
+              Sequence: over.sequence ?? 5,
+              Balance: extra.Balance ?? over.balance ?? '100000000',
+              OwnerCount: extra.OwnerCount ?? 0,
+              Flags: extra.Flags ?? 0,
+              Account: r.account,
+            },
+          },
+        };
+      }
+      if (r.command === 'deposit_authorized') {
+        const allowed = over.depositAuthorized?.[`${r.source_account}:${r.destination_account}`];
+        return { result: { deposit_authorized: allowed !== false && over.depositAuthorizedDefault !== false } };
+      }
+      if (r.command === 'account_lines') {
+        return { result: { lines: over.lines ?? [] } };
+      }
       if (r.command === 'ledger_entry') {
-        const node = nodes.get(`${r.escrow.owner}:${r.escrow.seq}`);
-        if (!node) {
-          const e = new Error('entryNotFound');
-          e.data = { error: 'entryNotFound' };
-          throw e;
+        if (r.escrow) {
+          escrowReads += 1;
+          if (typeof over.dropEscrowAfterReads === 'number' && escrowReads > over.dropEscrowAfterReads) {
+            const e = new Error('entryNotFound');
+            e.data = { error: 'entryNotFound' };
+            throw e;
+          }
+          const node = nodes.get(`${r.escrow.owner}:${r.escrow.seq}`);
+          if (!node) {
+            const e = new Error('entryNotFound');
+            e.data = { error: 'entryNotFound' };
+            throw e;
+          }
+          return { result: { node, validated: true } };
         }
-        return { result: { node, validated: true } };
+        const e = new Error('entryNotFound');
+        e.data = { error: 'entryNotFound' };
+        throw e;
       }
       if (r.command === 'tx') {
         const rec = innerByHash.get(String(r.transaction).toUpperCase()) ?? innerByHash.get(r.transaction);
@@ -169,6 +233,10 @@ async function release(setups, over = {}) {
     requests: setups.map((s) => ({ intent: s.intent, contractAddress: s.contractAddress })),
     trustMode: over.trustMode ?? 'trusted-policy-party',
     mode: over.mode,
+    requireDepositAuthDestination: over.requireDepositAuthDestination,
+    acknowledgeThresholdBatch: over.acknowledgeThresholdBatch,
+    maxFeeDrops: over.maxFeeDrops,
+    timeMarginSec: over.timeMarginSec,
   });
   return { r, client, registry };
 }
@@ -315,6 +383,10 @@ test('outer tesSUCCESS with ALLORNOTHING inner failure leaves both not-applied',
   assert.equal(r.outcomes[1].status, 'not-applied');
   assert.notEqual(registry.get('intent-a').state, 'settled');
   assert.notEqual(registry.get('intent-b').state, 'settled');
+  assert.equal(r.publicFulfillments.length, 2);
+  assert.equal(r.publicFulfillments.every((p) => p.escrowStillOpen === true), true);
+  assert.match(r.reason, /fulfillments-public/);
+  assert.equal(r.outcomes.every((o) => o.status !== 'settled'), true);
 });
 
 test('ONLYONE: first success settles; later inner is not-applied', async () => {
@@ -435,6 +507,7 @@ test('threshold collector ignores an invalid share and finishes on a matching qu
     backend,
     registry,
     trustMode: 'trusted-policy-party',
+    acknowledgeThresholdBatch: true,
     requests: [
       {
         intent: a.intent,
@@ -532,6 +605,166 @@ test('FinishAfter in the future refuses the whole batch before submit', async ()
   assert.equal(r.outcomes.every((o) => o.status === 'not-applied'), true);
   assert.notEqual(registry.get('intent-a').state, 'settled');
   assert.notEqual(registry.get('intent-b').state, 'settled');
+});
+
+test('successful batch sets a tight LastLedgerSequence from the validated ledger', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], { xrpl: { ledgerIndex: 100 } });
+  assert.equal(r.status, 'settled', r.reason);
+  assert.equal(client.sent[0].LastLedgerSequence, 108);
+  assert.equal(r.lastLedgerSequence, 108);
+});
+
+test('preflight refuses when an escrow disappears after inspection and sends nothing', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], { xrpl: { dropEscrowAfterReads: 2 } });
+  assert.equal(r.status, 'reconcile');
+  assert.match(r.reason, /escrow-not-found/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('preflight refuses CancelAfter inside the safety margin and sends nothing', async () => {
+  const close = nowSec() - RIPPLE_EPOCH + 10;
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a', intent: { cancelAfter: close } });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b', intent: { cancelAfter: close } });
+  const client = fakeBatchXrpl([a, b], { closeTime: nowSec() - RIPPLE_EPOCH });
+  const { r } = await release([a, b], { client });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /cancel-after-too-close/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('preflight refuses a missing IOU trust line and sends nothing', async () => {
+  const issuer = xrpl.encodeAccountID(Buffer.alloc(20, 0x33));
+  const iou = (seq, id) => {
+    const s = makeIntent({ offerSequence: seq, intentId: id });
+    const intent = k.normalizeIntentV3({
+      protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,
+      owner: OWNER, offerSequence: seq, destination: DEST, destinationTag: null,
+      amount: { asset: 'IOU', currency: 'USD', issuer, value: '10' },
+      condition: s.intent.condition, finishAfter: null, cancelAfter: s.intent.cancelAfter,
+      midnightNetwork: 'preview', circuitArtifactId: ARTIFACT,
+      policyId: 'corvuszk-batch-test', policyVersion: 1,
+      issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(nowSec()),
+      intentId: id, issuedAt: nowSec(), expiresAt: nowSec() + 3600,
+    });
+    return { ...s, intent };
+  };
+  const a = iou(17, 'intent-a');
+  const b = iou(18, 'intent-b');
+  const amount = { currency: 'USD', issuer, value: '10' };
+  const client = fakeBatchXrpl([a, b], { amounts: { 17: amount, 18: amount }, lines: [] });
+  const { r } = await release([a, b], { client });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /missing-trust-line/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('preflight refuses a frozen IOU trust line and sends nothing', async () => {
+  const issuer = xrpl.encodeAccountID(Buffer.alloc(20, 0x33));
+  const iou = (seq, id) => {
+    const s = makeIntent({ offerSequence: seq, intentId: id });
+    const intent = k.normalizeIntentV3({
+      protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,
+      owner: OWNER, offerSequence: seq, destination: DEST, destinationTag: null,
+      amount: { asset: 'IOU', currency: 'USD', issuer, value: '10' },
+      condition: s.intent.condition, finishAfter: null, cancelAfter: s.intent.cancelAfter,
+      midnightNetwork: 'preview', circuitArtifactId: ARTIFACT,
+      policyId: 'corvuszk-batch-test', policyVersion: 1,
+      issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(nowSec()),
+      intentId: id, issuedAt: nowSec(), expiresAt: nowSec() + 3600,
+    });
+    return { ...s, intent };
+  };
+  const a = iou(17, 'intent-a');
+  const b = iou(18, 'intent-b');
+  const amount = { currency: 'USD', issuer, value: '10' };
+  const client = fakeBatchXrpl([a, b], {
+    amounts: { 17: amount, 18: amount },
+    lines: [{ currency: 'USD', account: issuer, freeze: true }],
+  });
+  const { r } = await release([a, b], { client });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /iou-frozen/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('preflight refuses DepositAuth destination when submitter is not preauthorized', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const client = fakeBatchXrpl([a, b], {
+    accounts: { [DEST]: { Flags: k.LSF_DEPOSIT_AUTH } },
+    depositAuthorizedDefault: false,
+  });
+  const registry = new k.MemoryPolicyRegistry();
+  registerAll(registry, [a, b]);
+  const r = await k.releaseBatch({
+    client,
+    submitter: { address: OWNER },
+    backend: backendFor([a, b].map((s) => ({ contractAddress: s.contractAddress, ledger: ledgerFor(s) }))),
+    registry,
+    requests: [a, b].map((s) => ({ intent: s.intent, contractAddress: s.contractAddress })),
+    trustMode: 'trusted-policy-party',
+  });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /destination-deposit-auth-not-preauthorized/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('requireDepositAuthDestination refuses a destination without DepositAuth', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], { requireDepositAuthDestination: true });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /deposit-auth-required/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('requireDepositAuthDestination allows the destination submitter', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const client = fakeBatchXrpl([a, b], { accounts: { [DEST]: { Flags: k.LSF_DEPOSIT_AUTH } } });
+  const { r } = await release([a, b], { client, requireDepositAuthDestination: true });
+  assert.equal(r.status, 'settled', r.reason);
+  assert.equal(client.sent.length, 1);
+});
+
+test('threshold batch is refused without acknowledgeThresholdBatch', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const r = await k.releaseBatch({
+    client: fakeBatchXrpl([a, b]),
+    submitter: { address: DEST },
+    backend: backendFor([]),
+    registry: new k.MemoryPolicyRegistry(),
+    trustMode: 'trusted-policy-party',
+    requests: [
+      { intent: a.intent, contractAddress: a.contractAddress, threshold: { threshold: 2, verifiers: [] } },
+      { intent: b.intent, contractAddress: b.contractAddress, threshold: { threshold: 2, verifiers: [] } },
+    ],
+  });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /threshold-batch-opt-in-required/);
+});
+
+test('preflight refuses insufficient submitter balance and sends nothing', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], { xrpl: { balance: '1' } });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /submitter-insufficient-balance-or-reserve/);
+  assert.equal(client.sent.length, 0);
+});
+
+test('preflight refuses a fee above the cap and sends nothing', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], { maxFeeDrops: '1' });
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /fee-exceeds-max/);
+  assert.equal(client.sent.length, 0);
 });
 
 test('BatchReleaseCoordinator delegates to releaseBatch', async () => {
