@@ -77,7 +77,7 @@ No path in this repository hides the XRPL amount, the payer account, or the dest
 | Holder secret | Issuer curve point, credential type, `asOf` |
 | Subject commitment | Escrow owner, offer sequence, destination |
 | Expiry, Schnorr nonce, scalar `s` | Preimage commitment, `proven`, nullifier |
-| Release preimage | Release preimage after `reveal` |
+| Release preimage | Release preimage after `reveal`, or once an XRPL `EscrowFinish` or `Batch` carries it |
 | | XRPL amount, payer, destination, condition, finish time |
 
 The nullifier does not publish the holder secret. It is stable for the same secret, credential type, escrow, and preimage commitment, so repeats of those inputs are linkable.
