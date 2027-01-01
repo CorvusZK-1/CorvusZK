@@ -28,7 +28,39 @@ For each request the SDK runs the same gates as the existing strict path:
 - credential nullifier available for this intent;
 - validated XRPL escrow matches the intent and is inside its finish window.
 
-If any gate fails, the whole batch is refused and nothing is submitted. Credentials are claimed only after every escrow has passed inspection.
+If any gate fails, the whole batch is refused and nothing is submitted. Credentials are claimed only after every escrow has passed inspection and the fresh preflight below.
+
+## Fresh validated-ledger preflight
+
+Immediately before signing, `releaseBatch` re-reads the current validated ledger and refuses the whole batch, sending nothing, on any doubt:
+
+- each escrow still exists and matches owner, destination, amount, condition, and time bounds;
+- the escrow is finishable now and should stay so: validated close time is at least 60 seconds after `FinishAfter` (when set) and at least 60 seconds before `CancelAfter`;
+- each destination account exists and can receive: if `lsfDepositAuth` is set, the submitter must be the destination or deposit-preauthorized; IOU destinations need a trust line that is not frozen or deep-frozen, and issuer authorization when `lsfRequireAuth` is set; MPT destinations must hold an unlocked MPToken unless they are the issuer;
+- the submitter balance covers the batch fee plus the current base and owner reserve;
+- the fee is within `maxFeeDrops` (default 1 XRP) and `client.maxFeeXRP` when that limit is set.
+
+The Batch `LastLedgerSequence` is the validated ledger index plus 8.
+
+This preflight reduces races. It cannot close the window between the validated read and ledger close. A later on-ledger failure can still publish fulfillments.
+
+## Failed Batch publishes fulfillments
+
+A `Batch` returns `tesSUCCESS` on the outer transaction even when inner transactions fail. rippled `Batch::doApply` always returns `tesSUCCESS`; inner results are applied afterwards. Under `tfAllOrNothing`, a failed inner rolls the successful inners back, but the outer transaction stays in the ledger. `RawTransactions` then contains every inner `EscrowFinish`, including `Fulfillment`.
+
+Anyone who can submit `EscrowFinish` can copy a published fulfillment and finish a leftover escrow. Funds still go only to the destination fixed in `EscrowCreate`, or back to the payer after `CancelAfter`. This is a delayed partial payout, not a redirect. Testnet Batch [`876CDF2B0219452825237535E7C56A890F6EDB3C08B6C82BF6E874A957F4D3F1`](https://testnet.xrpl.org/transactions/876CDF2B0219452825237535E7C56A890F6EDB3C08B6C82BF6E874A957F4D3F1) validated `tesSUCCESS` with both inner fulfillments in `RawTransactions`; one leftover escrow stayed open through its cancel window.
+
+When a validated Batch leaves any escrow unsettled, `releaseBatch` returns `publicFulfillments`: intent id, owner, offer sequence, destination, inner hash, whether the escrow is still open, and guidance to finish or cancel promptly. Those escrows are never reported as settled. The report does not include fulfillment bytes.
+
+## DepositAuth mode
+
+On current rippled, including testnet 3.5.0, `EscrowFinish` to a destination with `lsfDepositAuth` must be submitted by the destination or by a deposit-preauthorized account. A stranger's finish returns `tecNO_PERMISSION` and the escrow stays. The destination can still finish.
+
+Pass `requireDepositAuthDestination: true` to refuse the batch unless every destination has DepositAuth and the submitter is that destination or preauthorized. Recommended when leftover fulfillments must not be usable by strangers. DepositAuth does not hide the fulfillment; it limits who can use it. Without this mode, a failed batch still publishes fulfillments that any account can submit.
+
+## Threshold path
+
+A threshold request reconstructs a k-of-n preimage. Putting that fulfillment in a Batch publishes it even if the inner finish fails, earlier than a successful single `releaseThreshold`. Threshold requests are refused unless `acknowledgeThresholdBatch: true`.
 
 ## Transaction shape
 
@@ -67,6 +99,9 @@ Batch atomicity is an XRPL ledger property of the chosen mode. It does not make 
 - Each escrow needs its own eligibility proof (`inspectStrictReleasePolicy` and `verifyStrict` per request).
 - All-or-nothing atomicity is on the XRPL side only. Midnight eligibility stays off-ledger.
 - Outer `tesSUCCESS` is not proof that every escrow finished.
+- A failed or partial Batch still publishes every inner fulfillment in `RawTransactions`. Leftover escrows can then be finished one at a time unless DepositAuth mode is used.
+- Preflight reduces races and cannot prevent every on-ledger failure.
+- Threshold-path releases are excluded from batches unless `acknowledgeThresholdBatch: true`.
 - Midnight eligibility is simulated in the batch demos.
 - Unaudited. Testnet only. Mainnet refused (`mainnet-not-supported`).
 
@@ -80,7 +115,7 @@ npm run example:batch-release-negative
 
 `examples/batch-release-demo.mjs --live` faucet-funds XRPL testnet wallets, creates at least two XRP crypto-condition escrows, and tries one IOU TokenEscrow when the issuer flag can be set. The Midnight check in that demo is **simulated**: a local stub `StrictBackend` returns verified state. It is not a Midnight Preview proof. The script prints the outer Batch hash and each inner EscrowFinish hash, result, and `ParentBatchID`. It does not print preimages, fulfillments, or seeds.
 
-`examples/batch-release-negative-demo.mjs --live` is the opt-in negative path. It checks that a wrong preimage and a future `FinishAfter` refuse before submit, and that an ALLORNOTHING Batch whose inner finish fails on-ledger (one escrow finished out of band after inspection) reports no escrow as settled.
+`examples/batch-release-negative-demo.mjs --live` is the opt-in negative path. It checks that a wrong preimage, a future `FinishAfter`, a missing escrow, a close `CancelAfter`, a missing or frozen IOU trust line, and DepositAuth without preauthorization refuse before submit. It also forces an ALLORNOTHING inner failure, checks that `publicFulfillments` lists the leftover escrow and that nothing is reported settled, then checks that a stranger cannot finish a DepositAuth destination with the leaked fulfillment (`tecNO_PERMISSION`) and that the destination still can.
 
 Live XRPL testnet run on merged `fd12f05`, 31 Dec 2026, simulated eligibility, ALLORNOTHING, two XRP escrows and one IOU TokenEscrow:
 

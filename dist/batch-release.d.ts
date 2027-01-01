@@ -2,6 +2,7 @@ import { type MemoryPolicyRegistry } from './registry.js';
 import { type StrictBackend, type StrictReleaseStatus, type StrictTemplate, type TrustMode, type XrplLike } from './strict-release.js';
 import { type ShareHolder } from './threshold-release.js';
 import type { SettlementIntent } from './intent.js';
+export { BATCH_LAST_LEDGER_OFFSET, BATCH_TIME_MARGIN_SEC, DEFAULT_BATCH_FEE_CAP_DROPS, LSF_DEPOSIT_AUTH, PUBLIC_FULFILLMENT_GUIDANCE, inspectBatchPreflight, } from './batch-preflight.js';
 export declare const TF_INNER_BATCH_TXN = 1073741824;
 export declare const BATCH_MIN_INNER = 2;
 export declare const BATCH_MAX_INNER = 8;
@@ -18,6 +19,15 @@ export type BatchEscrowOutcome = {
     parentBatchId?: string;
     validated?: boolean;
 };
+export type BatchPublicFulfillment = {
+    intentId: string;
+    owner: string;
+    offerSequence: number;
+    destination: string;
+    innerHash?: string;
+    escrowStillOpen: boolean | null;
+    guidance: string;
+};
 export type BatchReleaseResult = {
     status: StrictReleaseStatus | 'partial';
     reason: string;
@@ -25,7 +35,10 @@ export type BatchReleaseResult = {
     batchHash?: string;
     batchResult?: string;
     feeDrops?: string;
+    lastLedgerSequence?: number;
     outcomes: BatchEscrowOutcome[];
+    /** Escrows whose fulfillments are now in a validated Batch. Never treat these as settled. */
+    publicFulfillments?: BatchPublicFulfillment[];
 };
 export type BatchXrplLike = XrplLike & {
     autofill?: (tx: any) => Promise<any>;
@@ -61,6 +74,20 @@ export type BatchReleaseOpts = {
     contractTemplate?: StrictTemplate;
     /** Extra BatchSigners signatures. Single-account batches use 0. */
     extraSignerCount?: number;
+    /**
+     * When true, refuse unless every destination has lsfDepositAuth and the
+     * submitter is that destination or deposit-preauthorized. Recommended.
+     */
+    requireDepositAuthDestination?: boolean;
+    /**
+     * Threshold-path requests are refused unless this acknowledgment is true.
+     * A Batch publishes reconstructed preimages even when inner finishes fail.
+     */
+    acknowledgeThresholdBatch?: boolean;
+    /** Fee cap in drops. Default 1 XRP. Also honours client.maxFeeXRP when set. */
+    maxFeeDrops?: string;
+    timeMarginSec?: number;
+    lastLedgerOffset?: number;
 };
 /** EscrowFinish base fee in drops: base × (33 + fulfillmentBytes/16), rounded up. */
 export declare function escrowFinishFeeDrops(fulfillmentHex: string, baseFeeDrops?: number): string;

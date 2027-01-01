@@ -50,6 +50,8 @@ This is a **k-of-n threshold trust model**. Release still needs at least `k` hon
 
 On contracts that still expose `reveal()` (eligibility_v2, and eligibility_v3 deployed with `allowReveal: true` or before 1.5.0), a separate `reveal()` call publishes the preimage on Midnight and anyone can finish the XRPL escrow. That bypasses the quorum. Deploy `eligibility_v3` with `allowReveal: false` and pass `requireThresholdOnly: true` so `reveal()` is refused on-chain and verifiers reject a ledger that still allows it. Threshold release keeps the preimage private when `reveal()` cannot run.
 
+Do not put threshold-path releases in `releaseBatch` unless the caller passes `acknowledgeThresholdBatch: true`. A validated Batch writes every inner `Fulfillment` into public `RawTransactions`, including when ALLORNOTHING rolls the finishes back. That publishes the reconstructed preimage even if the escrow is still open, earlier than a successful single `releaseThreshold`. See [batch-release.md](batch-release.md).
+
 Standard Shamir splitting assumes the initial dealer discards the preimage after creating the XRPL condition and distributing shares. If the dealer keeps a copy, that dealer can still finish the escrow alone. A dealer-less setup would need distributed preimage generation (MPC), which this module does not provide.
 
 Native XRPL escrows still verify only a SHA-256 preimage. They do not verify Midnight ZK proofs.

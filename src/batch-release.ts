@@ -11,6 +11,11 @@
  * SettlementIntent binds exactly one owner, offer sequence, and destination.
  * Single-account batches only. Unaudited. Test networks only. Mainnet stays refused.
  *
+ * A validated outer Batch publishes every inner Fulfillment in RawTransactions,
+ * including when ALLORNOTHING rolls the inner finishes back. Anyone who can
+ * submit EscrowFinish may then finish a leftover escrow unless the destination
+ * has DepositAuth and has not preauthorized that submitter.
+ *
  * Never log a preimage, fulfillment, or share bytes.
  */
 import * as xrpl from 'xrpl';
@@ -37,6 +42,21 @@ import {
 } from './threshold-release.js';
 import type { SettlementIntent } from './intent.js';
 import { zeroize, zeroizeShares } from './shamir.js';
+import {
+  DEFAULT_BATCH_FEE_CAP_DROPS,
+  PUBLIC_FULFILLMENT_GUIDANCE,
+  escrowStillOpen,
+  inspectBatchPreflight,
+} from './batch-preflight.js';
+
+export {
+  BATCH_LAST_LEDGER_OFFSET,
+  BATCH_TIME_MARGIN_SEC,
+  DEFAULT_BATCH_FEE_CAP_DROPS,
+  LSF_DEPOSIT_AUTH,
+  PUBLIC_FULFILLMENT_GUIDANCE,
+  inspectBatchPreflight,
+} from './batch-preflight.js';
 
 export const TF_INNER_BATCH_TXN = 0x40000000;
 export const BATCH_MIN_INNER = 2;
@@ -63,6 +83,16 @@ export type BatchEscrowOutcome = {
   validated?: boolean;
 };
 
+export type BatchPublicFulfillment = {
+  intentId: string;
+  owner: string;
+  offerSequence: number;
+  destination: string;
+  innerHash?: string;
+  escrowStillOpen: boolean | null;
+  guidance: string;
+};
+
 export type BatchReleaseResult = {
   status: StrictReleaseStatus | 'partial';
   reason: string;
@@ -70,7 +100,10 @@ export type BatchReleaseResult = {
   batchHash?: string;
   batchResult?: string;
   feeDrops?: string;
+  lastLedgerSequence?: number;
   outcomes: BatchEscrowOutcome[];
+  /** Escrows whose fulfillments are now in a validated Batch. Never treat these as settled. */
+  publicFulfillments?: BatchPublicFulfillment[];
 };
 
 export type BatchXrplLike = XrplLike & {
@@ -107,6 +140,20 @@ export type BatchReleaseOpts = {
   contractTemplate?: StrictTemplate;
   /** Extra BatchSigners signatures. Single-account batches use 0. */
   extraSignerCount?: number;
+  /**
+   * When true, refuse unless every destination has lsfDepositAuth and the
+   * submitter is that destination or deposit-preauthorized. Recommended.
+   */
+  requireDepositAuthDestination?: boolean;
+  /**
+   * Threshold-path requests are refused unless this acknowledgment is true.
+   * A Batch publishes reconstructed preimages even when inner finishes fail.
+   */
+  acknowledgeThresholdBatch?: boolean;
+  /** Fee cap in drops. Default 1 XRP. Also honours client.maxFeeXRP when set. */
+  maxFeeDrops?: string;
+  timeMarginSec?: number;
+  lastLedgerOffset?: number;
 };
 
 type PreparedEscrow = {
@@ -206,7 +253,7 @@ async function readBaseFeeDrops(client: BatchXrplLike): Promise<number> {
 }
 
 async function nextSequence(client: BatchXrplLike, account: string): Promise<number> {
-  const info = await client.request({ command: 'account_info', account, ledger_index: 'current' });
+  const info = await client.request({ command: 'account_info', account, ledger_index: 'validated' });
   const seq = Number(info?.result?.account_data?.Sequence);
   if (!Number.isInteger(seq) || seq < 1) throw new Error('account-sequence-unavailable');
   return seq;
@@ -494,6 +541,30 @@ function outcomeFromLookup(
   };
 }
 
+async function publicFulfillmentReport(
+  client: BatchXrplLike,
+  prepared: PreparedEscrow[],
+  outcomes: BatchEscrowOutcome[],
+): Promise<BatchPublicFulfillment[]> {
+  const report: BatchPublicFulfillment[] = [];
+  for (let i = 0; i < prepared.length; i++) {
+    const item = prepared[i];
+    const outcome = outcomes[i];
+    if (outcome?.status === 'settled') continue;
+    const open = await escrowStillOpen(client, item.intent.owner, item.intent.offerSequence);
+    report.push({
+      intentId: item.intent.intentId,
+      owner: item.intent.owner,
+      offerSequence: item.intent.offerSequence,
+      destination: item.intent.destination,
+      innerHash: outcome?.innerHash,
+      escrowStillOpen: open,
+      guidance: PUBLIC_FULFILLMENT_GUIDANCE,
+    });
+  }
+  return report;
+}
+
 /**
  * Gate every escrow, then submit one single-account Batch of inner EscrowFinish txns.
  * Refuses the whole batch before submit if any gate fails. Eligibility is checked
@@ -535,6 +606,14 @@ export async function releaseBatch(o: BatchReleaseOpts): Promise<BatchReleaseRes
     }
   }
 
+  if (o.requests.some((req) => req?.threshold) && o.acknowledgeThresholdBatch !== true) {
+    return resBatch(
+      'refused',
+      'threshold-batch-opt-in-required: a Batch publishes reconstructed preimages even when inner finishes fail; pass acknowledgeThresholdBatch true to proceed',
+      mode,
+    );
+  }
+
   const prepared: PreparedEscrow[] = [];
   try {
     for (const req of o.requests) {
@@ -552,7 +631,42 @@ export async function releaseBatch(o: BatchReleaseOpts): Promise<BatchReleaseRes
       prepared.push(one.prepared);
     }
 
-    // Claim credentials only after every escrow passed inspection.
+    const baseFeePreview = await readBaseFeeDrops(o.client);
+    const previewInnerFees = prepared.map((item) => escrowFinishFeeDrops(item.fulfillment, baseFeePreview));
+    const previewFee = batchFeeDrops({
+      innerFeesDrops: previewInnerFees,
+      baseFeeDrops: baseFeePreview,
+      extraSignerCount: o.extraSignerCount ?? 0,
+    });
+    const maxFeeXrpPreview = (o.client as { maxFeeXRP?: string }).maxFeeXRP;
+    let feeCap = o.maxFeeDrops ?? DEFAULT_BATCH_FEE_CAP_DROPS;
+    if (maxFeeXrpPreview) {
+      const maxDrops = xrpl.xrpToDrops(maxFeeXrpPreview);
+      if (BigInt(maxDrops) < BigInt(feeCap)) feeCap = maxDrops;
+    }
+
+    const preflight = await inspectBatchPreflight({
+      client: o.client,
+      submitter: o.submitter.address,
+      intents: prepared.map((item) => item.intent),
+      feeDrops: previewFee,
+      requireDepositAuthDestination: o.requireDepositAuthDestination === true,
+      maxFeeDrops: feeCap,
+      timeMarginSec: o.timeMarginSec,
+      lastLedgerOffset: o.lastLedgerOffset,
+    });
+    if (!preflight.ok) {
+      wipePrepared(prepared);
+      return resBatch(preflight.status, preflight.reason, mode, {
+        outcomes: o.requests.map((r) => ({
+          intentId: (r.intent as { intentId?: string })?.intentId ?? '',
+          status: 'not-applied' as const,
+          reason: preflight.reason,
+        })),
+      });
+    }
+
+    // Claim credentials only after every escrow passed inspection and preflight.
     for (const item of prepared) {
       try {
         o.registry.claimCredential(item.credNull, item.intent.intentId);
@@ -604,6 +718,7 @@ export async function releaseBatch(o: BatchReleaseOpts): Promise<BatchReleaseRes
       Account: o.submitter.address,
       Flags: BATCH_MODE_FLAGS[mode],
       Sequence: outerSeq,
+      LastLedgerSequence: preflight.lastLedgerSequence,
       RawTransactions: innerTxs.map((RawTransaction) => ({ RawTransaction })),
       ...(canAutofill ? {} : { Fee: feeDrops }),
     };
@@ -617,14 +732,11 @@ export async function releaseBatch(o: BatchReleaseOpts): Promise<BatchReleaseRes
       }
     }
 
+    batchTx.LastLedgerSequence = preflight.lastLedgerSequence;
     const finalFeeDrops = String(batchTx.Fee ?? feeDrops);
-    const maxFeeXrp = (o.client as { maxFeeXRP?: string }).maxFeeXRP;
-    if (maxFeeXrp) {
-      const maxDrops = Number(xrpl.xrpToDrops(maxFeeXrp));
-      if (Number.isFinite(maxDrops) && Number(finalFeeDrops) > maxDrops) {
-        wipePrepared(prepared);
-        return resBatch('refused', 'fee-exceeds-max', mode, { feeDrops: finalFeeDrops });
-      }
+    if (BigInt(finalFeeDrops) > BigInt(feeCap)) {
+      wipePrepared(prepared);
+      return resBatch('refused', 'fee-exceeds-max', mode, { feeDrops: finalFeeDrops });
     }
 
     const filledInners = ((batchTx.RawTransactions as Array<{ RawTransaction: Record<string, unknown> }>) ?? []).map((r) => r.RawTransaction);
@@ -638,12 +750,22 @@ export async function releaseBatch(o: BatchReleaseOpts): Promise<BatchReleaseRes
     } catch {
       for (const item of prepared) o.registry.setState(item.intent.intentId, 'submitted-unknown');
       wipePrepared(prepared);
-      return resBatch('reconcile', 'submit-outcome-unknown: retry re-reads each escrow before submitting again', mode, {
+      return resBatch('reconcile', 'submit-outcome-unknown: retry re-reads each escrow before submitting again. If the Batch validated, its RawTransactions published every inner fulfillment', mode, {
+        lastLedgerSequence: preflight.lastLedgerSequence,
         outcomes: prepared.map((item, i) => ({
           intentId: item.intent.intentId,
           status: 'reconcile' as const,
           reason: 'submit-outcome-unknown',
           innerHash: innerHashes[i],
+        })),
+        publicFulfillments: prepared.map((item, i) => ({
+          intentId: item.intent.intentId,
+          owner: item.intent.owner,
+          offerSequence: item.intent.offerSequence,
+          destination: item.intent.destination,
+          innerHash: innerHashes[i],
+          escrowStillOpen: null,
+          guidance: PUBLIC_FULFILLMENT_GUIDANCE,
         })),
       });
     }
@@ -691,19 +813,28 @@ export async function releaseBatch(o: BatchReleaseOpts): Promise<BatchReleaseRes
       }
     }
 
+    const publicFulfillments = await publicFulfillmentReport(o.client, prepared, outcomes);
     wipePrepared(prepared);
     const settled = outcomes.filter((x) => x.status === 'settled').length;
     const reconcile = outcomes.some((x) => x.status === 'reconcile');
+    const extra = {
+      batchHash,
+      batchResult,
+      feeDrops: finalFeeDrops,
+      lastLedgerSequence: preflight.lastLedgerSequence,
+      outcomes,
+      ...(publicFulfillments.length ? { publicFulfillments } : {}),
+    };
     if (reconcile) {
-      return resBatch('reconcile', 'inner-outcome-needs-reconcile', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
+      return resBatch('reconcile', publicFulfillments.length ? 'inner-outcome-needs-reconcile: fulfillments-public' : 'inner-outcome-needs-reconcile', mode, extra);
     }
     if (settled === outcomes.length) {
-      return resBatch('settled', 'ok', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
+      return resBatch('settled', 'ok', mode, extra);
     }
     if (settled === 0) {
-      return resBatch('refused', 'no-inner-escrow-settled', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
+      return resBatch('refused', publicFulfillments.length ? 'no-inner-escrow-settled: fulfillments-public' : 'no-inner-escrow-settled', mode, extra);
     }
-    return resBatch('partial', 'some-inner-escrows-settled', mode, { batchHash, batchResult, feeDrops: finalFeeDrops, outcomes });
+    return resBatch('partial', publicFulfillments.length ? 'some-inner-escrows-settled: fulfillments-public' : 'some-inner-escrows-settled', mode, extra);
   } catch (e) {
     wipePrepared(prepared);
     throw e;

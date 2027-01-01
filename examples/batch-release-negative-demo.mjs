@@ -7,8 +7,14 @@
  * Faucet-funds throwaway testnet wallets and checks:
  *   1. a wrong revealed preimage refuses the whole batch before submit;
  *   2. a FinishAfter still in the future refuses the whole batch before submit;
- *   3. after inspection, one escrow is finished out of band so the ALLORNOTHING
- *      Batch is submitted with an inner EscrowFinish that fails on-ledger.
+ *   3. preflight refusals that send nothing: escrow already gone, CancelAfter
+ *      too close, missing IOU trust line, frozen IOU line, DepositAuth without
+ *      preauthorization;
+ *   4. after inspection, one escrow is finished out of band so the ALLORNOTHING
+ *      Batch is submitted with an inner EscrowFinish that fails on-ledger;
+ *      publicFulfillments lists leftover escrows and nothing is settled;
+ *   5. after that failure, a stranger cannot finish a DepositAuth destination
+ *      with the leaked fulfillment (tecNO_PERMISSION); the destination can.
  *
  * The Midnight eligibility check in this demo is SIMULATED. A local StrictBackend
  * returns verified ledger state. It is not a Midnight Preview proof, not a
@@ -137,7 +143,7 @@ async function lookupTx(client, hash) {
   }
 }
 
-async function createXrpEscrow(client, payer, destination, { finishAfterSec } = {}) {
+async function createXrpEscrow(client, payer, destination, { finishAfterSec, cancelAfterSec } = {}) {
   const sampled = k.createCryptoCondition();
   const preimage = Buffer.from(k.preimageFromFulfillment(sampled.fulfillment));
   if (finishAfterSec == null) {
@@ -145,7 +151,7 @@ async function createXrpEscrow(client, payer, destination, { finishAfterSec } = 
       destination,
       amountXrp: '5',
       condition: sampled.condition,
-      cancelAfterSec: 3600,
+      cancelAfterSec: cancelAfterSec ?? 3600,
     });
     if (esc.result !== 'tesSUCCESS') throw new Error('EscrowCreate failed: ' + esc.result);
     log('EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
@@ -283,18 +289,17 @@ async function runPrecheckCase(client, title, created, payer, destination, artif
   assertPrecheck(title, released, registry, requests, beforeSeq, afterSeq, batchSeen, escrowsRemain);
 }
 
-async function runOnLedgerInnerFailure(client, payer, destination, artifact) {
+async function runOnLedgerInnerFailure(client, payer, destination, artifact, createdOpt) {
   console.log('\n==== ALLORNOTHING inner failure after out-of-band finish ====');
-  const created = [
+  const created = createdOpt ?? [
     await createXrpEscrow(client, payer, destination.address),
     await createXrpEscrow(client, payer, destination.address),
   ];
   const { registry, requests, backend } = await buildRequests(client, payer, destination, created, artifact);
   const target = created[0];
-  let inspected = 0;
+  let escrowReads = 0;
   let finishedOutOfBand = null;
-  // Finish after inspection and before releaseBatch reads the submitter Sequence.
-  // Doing it later would leave the outer Batch with a stale Sequence.
+  // Finish after preflight re-reads and before nextSequence, so the Batch Sequence stays current.
   const finishOutOfBand = async () => {
     if (finishedOutOfBand) return;
     const finish = await client.submitAndWait({
@@ -317,9 +322,11 @@ async function runOnLedgerInnerFailure(client, payer, destination, artifact) {
   };
   const wrapped = {
     request: async (req) => {
-      if (req?.command === 'account_info' && inspected >= 2) await finishOutOfBand();
+      if (!finishedOutOfBand && escrowReads >= 4 && req?.command === 'account_info' && req.account === destination.address) {
+        await finishOutOfBand();
+      }
       const res = await client.request(req);
-      if (req?.command === 'ledger_entry') inspected += 1;
+      if (req?.command === 'ledger_entry' && req.escrow) escrowReads += 1;
       return res;
     },
     autofill: (...args) => client.autofill(...args),
@@ -342,6 +349,7 @@ async function runOnLedgerInnerFailure(client, payer, destination, artifact) {
     trustMode: 'trusted-policy-party',
     mode: 'ALLORNOTHING',
     contractTemplate: 'eligibility_v2',
+    requireDepositAuthDestination: false,
   });
 
   log('batch status', `${released.status} ${released.reason}`);
@@ -391,8 +399,257 @@ async function runOnLedgerInnerFailure(client, payer, destination, artifact) {
   if (!firstGone) throw new Error('inner-failure case: out-of-band escrow still present');
   if (!secondRemains) throw new Error('inner-failure case: ALLORNOTHING applied the other inner finish');
 
+  const pubs = released.publicFulfillments ?? [];
+  log('publicFulfillments', String(pubs.length));
+  if (pubs.length < 1) throw new Error('inner-failure case: publicFulfillments missing');
+  for (const item of pubs) {
+    log('public fulfillment escrow', `${item.owner}:${item.offerSequence} open=${item.escrowStillOpen} settled-forbidden`);
+    if (!item.guidance) throw new Error('inner-failure case: missing guidance');
+  }
+  if (released.outcomes.some((o) => o.status === 'settled')) {
+    throw new Error('inner-failure case: public fulfillment report marked settled');
+  }
+
+  const leftover = {
+    offerSequence: created[1].offerSequence,
+    condition: created[1].condition,
+  };
   wipeCreated(created);
-  return { released, finishedOutOfBand, outer };
+  return { released, finishedOutOfBand, outer, leftover, payer, destination };
+}
+
+async function fulfillmentFromBatch(client, batchHash, offerSequence) {
+  const tx = await client.request({ command: 'tx', transaction: batchHash });
+  const raw = tx.result.tx_json?.RawTransactions ?? tx.result.RawTransactions ?? [];
+  for (const item of raw) {
+    const inner = item.RawTransaction ?? item;
+    if (Number(inner.OfferSequence) === Number(offerSequence) && inner.Fulfillment) return inner.Fulfillment;
+  }
+  throw new Error('batch RawTransactions did not contain the leftover fulfillment');
+}
+
+async function runGoneEscrowPreflight(client, payer, destination, artifact) {
+  console.log('\n==== preflight: escrow already gone ====');
+  const created = [
+    await createXrpEscrow(client, payer, destination.address),
+    await createXrpEscrow(client, payer, destination.address),
+  ];
+  const finish = await client.submitAndWait({
+    TransactionType: 'EscrowFinish',
+    Account: destination.address,
+    Owner: payer.address,
+    OfferSequence: created[0].offerSequence,
+    Condition: created[0].condition,
+    Fulfillment: created[0].fulfillment,
+  }, { wallet: destination });
+  log('pre-finish', `${finish.result.hash} ${finish.result.meta.TransactionResult}`);
+  await runPrecheckCase(client, 'escrow already gone', created, payer, destination, artifact, {});
+  wipeCreated(created);
+}
+
+async function runCloseCancelPreflight(client, payer, destination, artifact) {
+  console.log('\n==== preflight: CancelAfter too close ====');
+  const created = [
+    await createXrpEscrow(client, payer, destination.address, { cancelAfterSec: 30 }),
+    await createXrpEscrow(client, payer, destination.address, { cancelAfterSec: 30 }),
+  ];
+  await runPrecheckCase(client, 'CancelAfter too close', created, payer, destination, artifact, {});
+  wipeCreated(created);
+}
+
+async function tryTokenSetup(client, issuer, payer, destination) {
+  const set = await client.submitAndWait(
+    { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 17 },
+    { wallet: issuer },
+  );
+  if (set.result.meta.TransactionResult !== 'tesSUCCESS') throw new Error('issuer flag failed');
+  for (const wallet of [payer, destination]) {
+    const trust = await client.submitAndWait({
+      TransactionType: 'TrustSet',
+      Account: wallet.address,
+      LimitAmount: { currency: 'USD', issuer: issuer.address, value: '1000' },
+    }, { wallet });
+    if (trust.result.meta.TransactionResult !== 'tesSUCCESS') throw new Error('TrustSet failed');
+  }
+  const pay = await client.submitAndWait({
+    TransactionType: 'Payment',
+    Account: issuer.address,
+    Destination: payer.address,
+    Amount: { currency: 'USD', issuer: issuer.address, value: '50' },
+  }, { wallet: issuer });
+  if (pay.result.meta.TransactionResult !== 'tesSUCCESS') throw new Error('issuer payment failed');
+}
+
+async function createIouEscrow(client, payer, destination, issuer) {
+  const sampled = k.createCryptoCondition();
+  const preimage = Buffer.from(k.preimageFromFulfillment(sampled.fulfillment));
+  const esc = await k.createEscrow(client, payer, {
+    destination,
+    amount: { asset: 'IOU', currency: 'USD', issuer: issuer.address, value: '10' },
+    condition: sampled.condition,
+    cancelAfterSec: 3600,
+  });
+  if (esc.result !== 'tesSUCCESS') throw new Error('IOU EscrowCreate failed: ' + esc.result);
+  log('IOU EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
+  return {
+    hash: esc.hash,
+    offerSequence: esc.offerSequence,
+    condition: sampled.condition,
+    fulfillment: sampled.fulfillment,
+    preimage,
+    finishAfter: null,
+    amount: { asset: 'IOU', currency: 'USD', issuer: issuer.address, value: '10' },
+  };
+}
+
+async function buildIouRequests(client, payer, destination, created, artifact) {
+  const registry = new k.MemoryPolicyRegistry();
+  const requests = [];
+  const backendEntries = [];
+  for (const item of created) {
+    const le = await client.request({
+      command: 'ledger_entry',
+      escrow: { owner: payer.address, seq: item.offerSequence },
+      ledger_index: 'validated',
+    });
+    const node = le.result.node;
+    const intentId = 'batch-neg-iou-' + crypto.randomUUID();
+    const contractAddress = crypto.randomBytes(32).toString('hex');
+    const now = Math.floor(Date.now() / 1000);
+    const intent = k.normalizeIntentV3({
+      protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,
+      owner: payer.address, offerSequence: item.offerSequence, destination: destination.address, destinationTag: null,
+      amount: item.amount, condition: item.condition, finishAfter: null, cancelAfter: node.CancelAfter,
+      midnightNetwork: 'preview', circuitArtifactId: artifact,
+      policyId: 'corvuszk-batch-negative', policyVersion: 1,
+      issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(now),
+      intentId, issuedAt: now, expiresAt: now + 1800,
+    });
+    const hash = k.settlementIntentHash(intent);
+    registry.registerIntent(intent.intentId, hash);
+    registry.bindContract(intent.intentId, contractAddress);
+    backendEntries.push({
+      artifact,
+      contractAddress,
+      ledger: {
+        proven: true,
+        preimageRevealed: true,
+        revealedPreimage: Buffer.from(item.preimage).toString('hex'),
+        credentialNullifier: crypto.randomBytes(32).toString('hex'),
+        intentHash: hash,
+      },
+    });
+    requests.push({ intent, contractAddress, contractTemplate: 'eligibility_v2' });
+  }
+  return { registry, requests, backend: simulatedBackend(backendEntries) };
+}
+
+async function runIouPreflight(client, title, payer, destination, issuer, artifact, mutate) {
+  console.log('\n==== preflight: ' + title + ' ====');
+  const created = [
+    await createIouEscrow(client, payer, destination.address, issuer),
+    await createIouEscrow(client, payer, destination.address, issuer),
+  ];
+  await mutate();
+  const beforeSeq = await accountSequence(client, destination.address);
+  const { registry, requests, backend } = await buildIouRequests(client, payer, destination, created, artifact);
+  const released = await k.releaseBatch({
+    client,
+    submitter: destination,
+    backend,
+    registry,
+    requests,
+    trustMode: 'trusted-policy-party',
+    mode: 'ALLORNOTHING',
+    contractTemplate: 'eligibility_v2',
+  });
+  const afterSeq = await accountSequence(client, destination.address);
+  const batchSeen = await accountHasBatch(client, destination.address);
+  let escrowsRemain = true;
+  for (const item of created) {
+    const exists = await escrowExists(client, payer.address, item.offerSequence);
+    if (!exists) escrowsRemain = false;
+  }
+  assertPrecheck(title, released, registry, requests, beforeSeq, afterSeq, batchSeen, escrowsRemain);
+  wipeCreated(created);
+}
+
+async function runDepositAuthNoPreauth(client, payer, destination, stranger, artifact) {
+  console.log('\n==== preflight: DepositAuth without preauth ====');
+  const set = await client.submitAndWait({
+    TransactionType: 'AccountSet',
+    Account: destination.address,
+    SetFlag: 9,
+  }, { wallet: destination });
+  log('AccountSet DepositAuth', `${set.result.hash} ${set.result.meta.TransactionResult}`);
+  const created = [
+    await createXrpEscrow(client, payer, destination.address),
+    await createXrpEscrow(client, payer, destination.address),
+  ];
+  const beforeSeq = await accountSequence(client, stranger.address);
+  const { registry, requests, backend } = await buildRequests(client, payer, destination, created, artifact);
+  const released = await k.releaseBatch({
+    client,
+    submitter: stranger,
+    backend,
+    registry,
+    requests,
+    trustMode: 'trusted-policy-party',
+    mode: 'ALLORNOTHING',
+    contractTemplate: 'eligibility_v2',
+  });
+  const afterSeq = await accountSequence(client, stranger.address);
+  const batchSeen = await accountHasBatch(client, stranger.address);
+  let escrowsRemain = true;
+  for (const item of created) {
+    if (!(await escrowExists(client, payer.address, item.offerSequence))) escrowsRemain = false;
+  }
+  assertPrecheck('DepositAuth without preauth', released, registry, requests, beforeSeq, afterSeq, batchSeen, escrowsRemain);
+  wipeCreated(created);
+}
+
+async function runDepositAuthThirdPartyFinish(client, payer, destination, stranger, artifact) {
+  console.log('\n==== DepositAuth third-party finish after failed batch ====');
+  const created = [
+    await createXrpEscrow(client, payer, destination.address),
+    await createXrpEscrow(client, payer, destination.address),
+  ];
+  const failed = await runOnLedgerInnerFailure(client, payer, destination, artifact, created);
+  const fulfillment = await fulfillmentFromBatch(client, failed.released.batchHash, failed.leftover.offerSequence);
+  const strangerFinish = await client.submitAndWait({
+    TransactionType: 'EscrowFinish',
+    Account: stranger.address,
+    Owner: payer.address,
+    OfferSequence: failed.leftover.offerSequence,
+    Condition: failed.leftover.condition,
+    Fulfillment: fulfillment,
+  }, { wallet: stranger });
+  log('stranger EscrowFinish', `${strangerFinish.result.hash} ${strangerFinish.result.meta.TransactionResult}`);
+  if (strangerFinish.result.meta.TransactionResult !== 'tecNO_PERMISSION') {
+    throw new Error('stranger finish was not tecNO_PERMISSION: ' + strangerFinish.result.meta.TransactionResult);
+  }
+  if (!(await escrowExists(client, payer.address, failed.leftover.offerSequence))) {
+    throw new Error('escrow disappeared after stranger finish');
+  }
+  const destFinish = await client.submitAndWait({
+    TransactionType: 'EscrowFinish',
+    Account: destination.address,
+    Owner: payer.address,
+    OfferSequence: failed.leftover.offerSequence,
+    Condition: failed.leftover.condition,
+    Fulfillment: fulfillment,
+  }, { wallet: destination });
+  log('destination EscrowFinish', `${destFinish.result.hash} ${destFinish.result.meta.TransactionResult}`);
+  if (destFinish.result.meta.TransactionResult !== 'tesSUCCESS') {
+    throw new Error('destination finish failed: ' + destFinish.result.meta.TransactionResult);
+  }
+  return {
+    strangerHash: strangerFinish.result.hash,
+    strangerResult: strangerFinish.result.meta.TransactionResult,
+    destHash: destFinish.result.hash,
+    destResult: destFinish.result.meta.TransactionResult,
+    batchHash: failed.released.batchHash,
+  };
 }
 
 async function runLive() {
@@ -403,8 +660,12 @@ async function runLive() {
   const fund = () => client.fundWallet(null, { faucetHost: 'faucet.altnet.rippletest.net' });
   const { wallet: payer } = await fund();
   const { wallet: destination } = await fund();
+  const { wallet: stranger } = await fund();
+  const { wallet: issuer } = await fund();
   log('payer', payer.address);
   log('destination', destination.address);
+  log('stranger', stranger.address);
+  log('issuer', issuer.address);
   const artifact = crypto.randomBytes(32).toString('hex');
 
   const wrong = [
@@ -421,7 +682,37 @@ async function runLive() {
   await runPrecheckCase(client, 'FinishAfter in the future', future, payer, destination, artifact, {});
   wipeCreated(future);
 
+  await runGoneEscrowPreflight(client, payer, destination, artifact);
+  await runCloseCancelPreflight(client, payer, destination, artifact);
+
+  await tryTokenSetup(client, issuer, payer, destination);
+  await runIouPreflight(client, 'missing trust line', payer, destination, issuer, artifact, async () => {
+    const clear = await client.submitAndWait({
+      TransactionType: 'TrustSet',
+      Account: destination.address,
+      LimitAmount: { currency: 'USD', issuer: issuer.address, value: '0' },
+    }, { wallet: destination });
+    log('TrustSet clear dest line', `${clear.result.hash} ${clear.result.meta.TransactionResult}`);
+  });
+  const restore = await client.submitAndWait({
+    TransactionType: 'TrustSet',
+    Account: destination.address,
+    LimitAmount: { currency: 'USD', issuer: issuer.address, value: '1000' },
+  }, { wallet: destination });
+  log('TrustSet restore dest line', `${restore.result.hash} ${restore.result.meta.TransactionResult}`);
+  await runIouPreflight(client, 'frozen trust line', payer, destination, issuer, artifact, async () => {
+    const freeze = await client.submitAndWait({
+      TransactionType: 'TrustSet',
+      Account: issuer.address,
+      LimitAmount: { currency: 'USD', issuer: destination.address, value: '1000' },
+      Flags: 0x00100000,
+    }, { wallet: issuer });
+    log('TrustSet freeze dest', `${freeze.result.hash} ${freeze.result.meta.TransactionResult}`);
+  });
+
   await runOnLedgerInnerFailure(client, payer, destination, artifact);
+  await runDepositAuthNoPreauth(client, payer, destination, stranger, artifact);
+  await runDepositAuthThirdPartyFinish(client, payer, destination, stranger, artifact);
 
   await client.disconnect();
   console.log('\nNegative live checks passed.');
