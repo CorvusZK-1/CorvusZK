@@ -155,6 +155,11 @@ async function createXrpEscrow(client, payer, destination, { finishAfterSec, can
     });
     if (esc.result !== 'tesSUCCESS') throw new Error('EscrowCreate failed: ' + esc.result);
     log('EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
+    const createdNode = await client.request({
+      command: 'ledger_entry',
+      escrow: { owner: payer.address, seq: esc.offerSequence },
+      ledger_index: 'validated',
+    });
     return {
       hash: esc.hash,
       offerSequence: esc.offerSequence,
@@ -162,6 +167,7 @@ async function createXrpEscrow(client, payer, destination, { finishAfterSec, can
       fulfillment: sampled.fulfillment,
       preimage,
       finishAfter: null,
+      cancelAfter: createdNode.result.node.CancelAfter,
     };
   }
   const nowRipple = xrpl.isoTimeToRippleTime(new Date().toISOString());
@@ -187,6 +193,7 @@ async function createXrpEscrow(client, payer, destination, { finishAfterSec, can
     fulfillment: sampled.fulfillment,
     preimage,
     finishAfter,
+    cancelAfter,
   };
 }
 
@@ -196,12 +203,17 @@ async function buildRequests(client, payer, destination, created, artifact, { wr
   const backendEntries = [];
   for (let i = 0; i < created.length; i++) {
     const item = created[i];
-    const le = await client.request({
-      command: 'ledger_entry',
-      escrow: { owner: payer.address, seq: item.offerSequence },
-      ledger_index: 'validated',
-    });
-    const node = le.result.node;
+    let node = { CancelAfter: item.cancelAfter, FinishAfter: item.finishAfter ?? undefined };
+    try {
+      const le = await client.request({
+        command: 'ledger_entry',
+        escrow: { owner: payer.address, seq: item.offerSequence },
+        ledger_index: 'validated',
+      });
+      node = le.result.node;
+    } catch (e) {
+      if (e?.data?.error !== 'entryNotFound') throw e;
+    }
     const intentId = 'batch-neg-' + crypto.randomUUID();
     const contractAddress = crypto.randomBytes(32).toString('hex');
     const intent = makeIntent({
@@ -209,7 +221,7 @@ async function buildRequests(client, payer, destination, created, artifact, { wr
       destination: destination.address,
       offerSequence: item.offerSequence,
       condition: item.condition,
-      cancelAfter: node.CancelAfter,
+      cancelAfter: node.CancelAfter ?? item.cancelAfter,
       finishAfter: node.FinishAfter ?? item.finishAfter ?? null,
       artifact,
       amountDrops: xrpl.xrpToDrops('5'),
@@ -443,7 +455,27 @@ async function runGoneEscrowPreflight(client, payer, destination, artifact) {
     Fulfillment: created[0].fulfillment,
   }, { wallet: destination });
   log('pre-finish', `${finish.result.hash} ${finish.result.meta.TransactionResult}`);
-  await runPrecheckCase(client, 'escrow already gone', created, payer, destination, artifact, {});
+  const beforeSeq = await accountSequence(client, destination.address);
+  const { registry, requests, backend } = await buildRequests(client, payer, destination, created, artifact);
+  const released = await k.releaseBatch({
+    client,
+    submitter: destination,
+    backend,
+    registry,
+    requests,
+    trustMode: 'trusted-policy-party',
+    mode: 'ALLORNOTHING',
+    contractTemplate: 'eligibility_v2',
+  });
+  const afterSeq = await accountSequence(client, destination.address);
+  log('escrow already gone status', `${released.status} ${released.reason}`);
+  if (released.batchHash) throw new Error('escrow already gone: Batch hash present');
+  if (beforeSeq !== afterSeq) throw new Error('escrow already gone: Sequence changed');
+  if (await accountHasBatch(client, destination.address)) throw new Error('escrow already gone: Batch found');
+  if (released.outcomes.some((o) => o.status === 'settled')) throw new Error('escrow already gone: marked settled');
+  if (!(await escrowExists(client, payer.address, created[1].offerSequence))) {
+    throw new Error('escrow already gone: remaining escrow disappeared');
+  }
   wipeCreated(created);
 }
 
@@ -544,18 +576,18 @@ async function buildIouRequests(client, payer, destination, created, artifact) {
   return { registry, requests, backend: simulatedBackend(backendEntries) };
 }
 
-async function runIouPreflight(client, title, payer, destination, issuer, artifact, mutate) {
+async function runIouPreflight(client, title, payer, destination, issuer, artifact, mutate, submitter = destination) {
   console.log('\n==== preflight: ' + title + ' ====');
   const created = [
     await createIouEscrow(client, payer, destination.address, issuer),
     await createIouEscrow(client, payer, destination.address, issuer),
   ];
   await mutate();
-  const beforeSeq = await accountSequence(client, destination.address);
+  const beforeSeq = await accountSequence(client, submitter.address);
   const { registry, requests, backend } = await buildIouRequests(client, payer, destination, created, artifact);
   const released = await k.releaseBatch({
     client,
-    submitter: destination,
+    submitter,
     backend,
     registry,
     requests,
@@ -563,8 +595,8 @@ async function runIouPreflight(client, title, payer, destination, issuer, artifa
     mode: 'ALLORNOTHING',
     contractTemplate: 'eligibility_v2',
   });
-  const afterSeq = await accountSequence(client, destination.address);
-  const batchSeen = await accountHasBatch(client, destination.address);
+  const afterSeq = await accountSequence(client, submitter.address);
+  const batchSeen = await accountHasBatch(client, submitter.address);
   let escrowsRemain = true;
   for (const item of created) {
     const exists = await escrowExists(client, payer.address, item.offerSequence);
@@ -662,10 +694,12 @@ async function runLive() {
   const { wallet: destination } = await fund();
   const { wallet: stranger } = await fund();
   const { wallet: issuer } = await fund();
+  const { wallet: destNoLine } = await fund();
   log('payer', payer.address);
   log('destination', destination.address);
   log('stranger', stranger.address);
   log('issuer', issuer.address);
+  log('destNoLine', destNoLine.address);
   const artifact = crypto.randomBytes(32).toString('hex');
 
   const wrong = [
@@ -686,20 +720,7 @@ async function runLive() {
   await runCloseCancelPreflight(client, payer, destination, artifact);
 
   await tryTokenSetup(client, issuer, payer, destination);
-  await runIouPreflight(client, 'missing trust line', payer, destination, issuer, artifact, async () => {
-    const clear = await client.submitAndWait({
-      TransactionType: 'TrustSet',
-      Account: destination.address,
-      LimitAmount: { currency: 'USD', issuer: issuer.address, value: '0' },
-    }, { wallet: destination });
-    log('TrustSet clear dest line', `${clear.result.hash} ${clear.result.meta.TransactionResult}`);
-  });
-  const restore = await client.submitAndWait({
-    TransactionType: 'TrustSet',
-    Account: destination.address,
-    LimitAmount: { currency: 'USD', issuer: issuer.address, value: '1000' },
-  }, { wallet: destination });
-  log('TrustSet restore dest line', `${restore.result.hash} ${restore.result.meta.TransactionResult}`);
+  await runIouPreflight(client, 'missing trust line', payer, destNoLine, issuer, artifact, async () => {}, destination);
   await runIouPreflight(client, 'frozen trust line', payer, destination, issuer, artifact, async () => {
     const freeze = await client.submitAndWait({
       TransactionType: 'TrustSet',
