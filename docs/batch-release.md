@@ -99,7 +99,7 @@ Batch atomicity is an XRPL ledger property of the chosen mode. It does not make 
 - Each escrow needs its own eligibility proof (`inspectStrictReleasePolicy` and `verifyStrict` per request).
 - All-or-nothing atomicity is on the XRPL side only. Midnight eligibility stays off-ledger.
 - Outer `tesSUCCESS` is not proof that every escrow finished.
-- A failed or partial Batch still publishes every inner fulfillment in `RawTransactions`. Leftover escrows can then be finished one at a time unless DepositAuth mode is used.
+- A failed or partial Batch still publishes every inner fulfillment in `RawTransactions`. Leftover escrows can then be finished one at a time; DepositAuth mode only limits who can finish them.
 - Preflight reduces races and cannot prevent every on-ledger failure.
 - Threshold-path releases are excluded from batches unless `acknowledgeThresholdBatch: true`.
 - Midnight eligibility is simulated in the batch demos.
