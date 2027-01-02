@@ -143,9 +143,29 @@ function fakeBatchXrpl(escrows, over = {}) {
         return { result: { deposit_authorized: allowed !== false && over.depositAuthorizedDefault !== false } };
       }
       if (r.command === 'account_lines') {
-        return { result: { lines: over.lines ?? [] } };
+        const lines = typeof over.linesFor === 'function' ? over.linesFor(r) : (over.lines ?? []);
+        return { result: { lines } };
       }
       if (r.command === 'ledger_entry') {
+        if (r.mpt_issuance) {
+          const node = over.mptIssuance?.[r.mpt_issuance] ?? over.mptIssuanceDefault;
+          if (!node) {
+            const e = new Error('entryNotFound');
+            e.data = { error: 'entryNotFound' };
+            throw e;
+          }
+          return { result: { node, validated: true } };
+        }
+        if (r.mptoken) {
+          const key = `${r.mptoken.mpt_issuance_id}:${r.mptoken.account}`;
+          const node = over.mptoken?.[key] ?? over.mptokenDefault;
+          if (!node) {
+            const e = new Error('entryNotFound');
+            e.data = { error: 'entryNotFound' };
+            throw e;
+          }
+          return { result: { node, validated: true } };
+        }
         if (r.escrow) {
           escrowReads += 1;
           if (typeof over.dropEscrowAfterReads === 'number' && escrowReads > over.dropEscrowAfterReads) {
@@ -675,13 +695,22 @@ test('preflight refuses a missing IOU trust line and sends nothing', async () =>
   const b = iou(18, 'intent-b');
   const amount = { currency: 'USD', issuer, value: '10' };
   const client = fakeBatchXrpl([a, b], { amounts: { 17: amount, 18: amount }, lines: [] });
-  const { r } = await release([a, b], { client });
+  const registry = new k.MemoryPolicyRegistry();
+  registerAll(registry, [a, b]);
+  const r = await k.releaseBatch({
+    client,
+    submitter: { address: OWNER },
+    backend: backendFor([a, b].map((s) => ({ contractAddress: s.contractAddress, ledger: ledgerFor(s) }))),
+    registry,
+    requests: [a, b].map((s) => ({ intent: s.intent, contractAddress: s.contractAddress })),
+    trustMode: 'trusted-policy-party',
+  });
   assert.equal(r.status, 'refused');
   assert.match(r.reason, /missing-trust-line/);
   assert.equal(client.sent.length, 0);
 });
 
-test('preflight refuses a frozen IOU trust line and sends nothing', async () => {
+test('preflight refuses a deep-frozen IOU trust line and sends nothing', async () => {
   const issuer = xrpl.encodeAccountID(Buffer.alloc(20, 0x33));
   const iou = (seq, id) => {
     const s = makeIntent({ offerSequence: seq, intentId: id });
@@ -702,11 +731,11 @@ test('preflight refuses a frozen IOU trust line and sends nothing', async () => 
   const amount = { currency: 'USD', issuer, value: '10' };
   const client = fakeBatchXrpl([a, b], {
     amounts: { 17: amount, 18: amount },
-    lines: [{ currency: 'USD', account: issuer, freeze: true }],
+    lines: [{ currency: 'USD', account: issuer, freeze_peer: true, deep_freeze_peer: true, limit: '1000', balance: '0' }],
   });
   const { r } = await release([a, b], { client });
   assert.equal(r.status, 'refused');
-  assert.match(r.reason, /iou-frozen/);
+  assert.match(r.reason, /iou-deep-frozen/);
   assert.equal(client.sent.length, 0);
 });
 
@@ -784,6 +813,259 @@ test('preflight refuses a fee above the cap and sends nothing', async () => {
   assert.equal(r.status, 'refused');
   assert.match(r.reason, /fee-exceeds-max/);
   assert.equal(client.sent.length, 0);
+});
+
+const ISSUER = xrpl.encodeAccountID(Buffer.alloc(20, 0x33));
+const MPT_ID = '00000004' + 'AB'.repeat(20);
+const STRANGER = xrpl.encodeAccountID(Buffer.alloc(20, 0x44));
+
+function iouIntent(seq, id, over = {}) {
+  const s = makeIntent({ offerSequence: seq, intentId: id });
+  const intent = k.normalizeIntentV3({
+    protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,
+    owner: OWNER, offerSequence: seq, destination: over.destination ?? DEST, destinationTag: null,
+    amount: over.amount ?? { asset: 'IOU', currency: 'USD', issuer: ISSUER, value: over.value ?? '10' },
+    condition: s.intent.condition, finishAfter: null, cancelAfter: s.intent.cancelAfter,
+    midnightNetwork: 'preview', circuitArtifactId: ARTIFACT,
+    policyId: 'corvuszk-batch-test', policyVersion: 1,
+    issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(nowSec()),
+    intentId: id, issuedAt: nowSec(), expiresAt: nowSec() + 3600,
+  });
+  return { ...s, intent };
+}
+
+function mptIntent(seq, id, over = {}) {
+  const s = makeIntent({ offerSequence: seq, intentId: id });
+  const intent = k.normalizeIntentV3({
+    protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,
+    owner: OWNER, offerSequence: seq, destination: over.destination ?? DEST, destinationTag: null,
+    amount: { asset: 'MPT', mpt_issuance_id: MPT_ID, value: over.value ?? '10' },
+    condition: s.intent.condition, finishAfter: null, cancelAfter: s.intent.cancelAfter,
+    midnightNetwork: 'preview', circuitArtifactId: ARTIFACT,
+    policyId: 'corvuszk-batch-test', policyVersion: 1,
+    issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(nowSec()),
+    intentId: id, issuedAt: nowSec(), expiresAt: nowSec() + 3600,
+  });
+  return { ...s, intent };
+}
+
+function tokenAmount(setup) {
+  const amt = k.settlementIntentAmount(setup.intent);
+  return k.toXrplAmount(amt);
+}
+
+async function preflight(setups, over = {}) {
+  const amounts = Object.fromEntries(setups.map((s) => [s.intent.offerSequence, tokenAmount(s)]));
+  const client = over.client ?? fakeBatchXrpl(setups, { amounts, ...over.xrpl });
+  const r = await k.inspectBatchPreflight({
+    client,
+    submitter: over.submitter ?? DEST,
+    intents: setups.map((s) => s.intent),
+    feeDrops: over.feeDrops ?? '1000',
+  });
+  return { r, client };
+}
+
+test('preflight constants match rippled 3.5.0 ledger flags', () => {
+  assert.equal(k.LSF_REQUIRE_AUTH, 0x00040000);
+  assert.equal(k.LSF_GLOBAL_FREEZE, 0x00400000);
+  assert.equal(k.LSF_DEPOSIT_AUTH, 0x01000000);
+  assert.equal(k.LSF_MPT_LOCKED, 0x00000001);
+  assert.equal(k.LSF_MPT_AUTHORIZED, 0x00000002);
+  assert.equal(k.LSF_MPT_REQUIRE_AUTH, 0x00000004);
+});
+
+test('IOU RequireAuth refuses when issuer has not authorized; peer_authorized passes', async () => {
+  const a = iouIntent(17, 'intent-a');
+  const b = iouIntent(18, 'intent-b');
+  const denied = await preflight([a, b], {
+    xrpl: {
+      accounts: { [ISSUER]: { Flags: k.LSF_REQUIRE_AUTH } },
+      lines: [{ currency: 'USD', account: ISSUER, authorized: true, limit: '1000', balance: '0' }],
+    },
+  });
+  assert.equal(denied.r.ok, false);
+  assert.match(denied.r.reason, /iou-not-authorized/);
+
+  const allowed = await preflight([a, b], {
+    xrpl: {
+      accounts: { [ISSUER]: { Flags: k.LSF_REQUIRE_AUTH } },
+      lines: [{ currency: 'USD', account: ISSUER, peer_authorized: true, limit: '1000', balance: '0' }],
+    },
+  });
+  assert.equal(allowed.r.ok, true, allowed.r.reason);
+});
+
+test('IOU regular freeze and global freeze still allow finish; deep freeze refuses', async () => {
+  const a = iouIntent(17, 'intent-a');
+  const b = iouIntent(18, 'intent-b');
+  const frozen = await preflight([a, b], {
+    xrpl: {
+      accounts: { [ISSUER]: { Flags: k.LSF_GLOBAL_FREEZE } },
+      lines: [{ currency: 'USD', account: ISSUER, freeze: true, freeze_peer: true, limit: '1000', balance: '0' }],
+    },
+  });
+  assert.equal(frozen.r.ok, true, frozen.r.reason);
+
+  const deep = await preflight([a, b], {
+    xrpl: {
+      lines: [{ currency: 'USD', account: ISSUER, deep_freeze_peer: true, limit: '1000', balance: '0' }],
+    },
+  });
+  assert.equal(deep.r.ok, false);
+  assert.match(deep.r.reason, /iou-deep-frozen/);
+});
+
+test('IOU no_ripple does not refuse a finish', async () => {
+  const a = iouIntent(17, 'intent-a');
+  const b = iouIntent(18, 'intent-b');
+  const { r } = await preflight([a, b], {
+    xrpl: { lines: [{ currency: 'USD', account: ISSUER, no_ripple: true, no_ripple_peer: true, limit: '1000', balance: '0' }] },
+  });
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('IOU limit is enforced when submitter is not destination; destination submitter bypasses', async () => {
+  const a = iouIntent(17, 'intent-a');
+  const b = iouIntent(18, 'intent-b');
+  const lines = [{ currency: 'USD', account: ISSUER, limit: '15', balance: '10' }];
+  const stranger = await preflight([a, b], { submitter: STRANGER, xrpl: { lines } });
+  assert.equal(stranger.r.ok, false);
+  assert.match(stranger.r.reason, /iou-limit-exceeded/);
+
+  const dest = await preflight([a, b], { submitter: DEST, xrpl: { lines } });
+  assert.equal(dest.r.ok, true, dest.r.reason);
+});
+
+test('two IOU escrows to one line are summed against remaining limit', async () => {
+  const a = iouIntent(17, 'intent-a', { value: '10' });
+  const b = iouIntent(18, 'intent-b', { value: '10' });
+  const lines = [{ currency: 'USD', account: ISSUER, limit: '25', balance: '10' }];
+  const summed = await preflight([a, b], { submitter: STRANGER, xrpl: { lines } });
+  assert.equal(summed.r.ok, false);
+  assert.match(summed.r.reason, /iou-limit-exceeded/);
+
+  const one = iouIntent(17, 'intent-a', { value: '10' });
+  const two = iouIntent(18, 'intent-b', { value: '4' });
+  const ok = await preflight([one, two], { submitter: STRANGER, xrpl: { lines } });
+  assert.equal(ok.r.ok, true, ok.r.reason);
+});
+
+test('IOU issuer destination skips trust-line checks', async () => {
+  const a = iouIntent(17, 'intent-a', { destination: ISSUER });
+  const b = iouIntent(18, 'intent-b', { destination: ISSUER });
+  const { r } = await preflight([a, b], {
+    submitter: STRANGER,
+    xrpl: { accounts: { [ISSUER]: { Flags: k.LSF_REQUIRE_AUTH | k.LSF_GLOBAL_FREEZE } }, lines: [] },
+  });
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('destination submitter may finish an IOU escrow with no trust line when reserve covers it', async () => {
+  const a = iouIntent(17, 'intent-a');
+  const b = iouIntent(18, 'intent-b');
+  const { r } = await preflight([a, b], { submitter: DEST, xrpl: { lines: [] } });
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('MPT locked holder is refused; authorized flag 0x2 is not treated as locked', async () => {
+  const a = mptIntent(17, 'intent-a');
+  const b = mptIntent(18, 'intent-b');
+  const issuance = { Issuer: ISSUER, Flags: 0 };
+  const locked = await preflight([a, b], {
+    xrpl: {
+      mptIssuanceDefault: issuance,
+      mptokenDefault: { Flags: k.LSF_MPT_LOCKED, MPTAmount: '0' },
+    },
+  });
+  assert.equal(locked.r.ok, false);
+  assert.match(locked.r.reason, /mpt-locked/);
+
+  const authorizedOnly = await preflight([a, b], {
+    xrpl: {
+      mptIssuanceDefault: issuance,
+      mptokenDefault: { Flags: k.LSF_MPT_AUTHORIZED, MPTAmount: '0' },
+    },
+  });
+  assert.equal(authorizedOnly.r.ok, true, authorizedOnly.r.reason);
+});
+
+test('MPT RequireAuth issuance refuses an unauthorized holder and accepts an authorized holder', async () => {
+  const a = mptIntent(17, 'intent-a');
+  const b = mptIntent(18, 'intent-b');
+  const issuance = { Issuer: ISSUER, Flags: k.LSF_MPT_REQUIRE_AUTH };
+  const denied = await preflight([a, b], {
+    xrpl: {
+      mptIssuanceDefault: issuance,
+      mptokenDefault: { Flags: 0, MPTAmount: '0' },
+    },
+  });
+  assert.equal(denied.r.ok, false);
+  assert.match(denied.r.reason, /mpt-not-authorized/);
+
+  const allowed = await preflight([a, b], {
+    xrpl: {
+      mptIssuanceDefault: issuance,
+      mptokenDefault: { Flags: k.LSF_MPT_AUTHORIZED, MPTAmount: '0' },
+    },
+  });
+  assert.equal(allowed.r.ok, true, allowed.r.reason);
+});
+
+test('MPT issuance-level lock refuses finish', async () => {
+  const a = mptIntent(17, 'intent-a');
+  const b = mptIntent(18, 'intent-b');
+  const { r } = await preflight([a, b], {
+    xrpl: {
+      mptIssuanceDefault: { Issuer: ISSUER, Flags: k.LSF_MPT_LOCKED },
+      mptokenDefault: { Flags: 0, MPTAmount: '0' },
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /mpt-issuance-locked/);
+});
+
+test('MPT missing holder is refused for a stranger submitter and allowed when the destination submits', async () => {
+  const a = mptIntent(17, 'intent-a');
+  const b = mptIntent(18, 'intent-b');
+  const issuance = { Issuer: ISSUER, Flags: 0 };
+  const stranger = await preflight([a, b], {
+    submitter: STRANGER,
+    xrpl: { mptIssuanceDefault: issuance },
+  });
+  assert.equal(stranger.r.ok, false);
+  assert.match(stranger.r.reason, /mpt-not-held/);
+
+  const dest = await preflight([a, b], {
+    submitter: DEST,
+    xrpl: { mptIssuanceDefault: issuance },
+  });
+  assert.equal(dest.r.ok, true, dest.r.reason);
+});
+
+test('MPT issuer destination skips holder checks', async () => {
+  const a = mptIntent(17, 'intent-a', { destination: ISSUER });
+  const b = mptIntent(18, 'intent-b', { destination: ISSUER });
+  const { r } = await preflight([a, b], {
+    submitter: STRANGER,
+    xrpl: { mptIssuanceDefault: { Issuer: ISSUER, Flags: k.LSF_MPT_LOCKED | k.LSF_MPT_REQUIRE_AUTH } },
+  });
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('validated outer non-tesSUCCESS still returns publicFulfillments', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, registry } = await release([a, b], {
+    xrpl: { batchResult: 'tecINSUFF_FEE', innerResults: [{ omit: true }, { omit: true }] },
+  });
+  assert.equal(r.status, 'reconcile');
+  assert.equal(r.batchResult, 'tecINSUFF_FEE');
+  assert.match(r.reason, /fulfillments-public/);
+  assert.equal(r.publicFulfillments.length, 2);
+  assert.equal(r.outcomes.every((o) => o.status !== 'settled'), true);
+  assert.notEqual(registry.get('intent-a').state, 'settled');
+  assert.notEqual(registry.get('intent-b').state, 'settled');
 });
 
 test('BatchReleaseCoordinator delegates to releaseBatch', async () => {

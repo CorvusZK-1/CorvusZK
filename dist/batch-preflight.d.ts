@@ -2,7 +2,12 @@ import { type SettlementIntent } from './intent.js';
 export declare const LSF_DEPOSIT_AUTH = 16777216;
 export declare const LSF_REQUIRE_AUTH = 262144;
 export declare const LSF_GLOBAL_FREEZE = 4194304;
-export declare const LSF_MPT_LOCKED = 2;
+/** MPToken and MPTokenIssuance: locked / frozen. */
+export declare const LSF_MPT_LOCKED = 1;
+/** MPToken: issuer authorized this holder. */
+export declare const LSF_MPT_AUTHORIZED = 2;
+/** MPTokenIssuance: holders must be authorized. */
+export declare const LSF_MPT_REQUIRE_AUTH = 4;
 /** Seconds of slack after FinishAfter and before CancelAfter, using validated close time. */
 export declare const BATCH_TIME_MARGIN_SEC = 60;
 /** LastLedgerSequence = validated ledger index + this offset. */

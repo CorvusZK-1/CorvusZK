@@ -25,7 +25,7 @@ import { TRUST_MODE, credentialAvailable, inspectStrictReleasePolicy, inspectXrp
 import { isValidThresholdShare, reconstructAndCheckCondition, } from './threshold-release.js';
 import { zeroize, zeroizeShares } from './shamir.js';
 import { DEFAULT_BATCH_FEE_CAP_DROPS, PUBLIC_FULFILLMENT_GUIDANCE, escrowStillOpen, inspectBatchPreflight, } from './batch-preflight.js';
-export { BATCH_LAST_LEDGER_OFFSET, BATCH_TIME_MARGIN_SEC, DEFAULT_BATCH_FEE_CAP_DROPS, LSF_DEPOSIT_AUTH, PUBLIC_FULFILLMENT_GUIDANCE, inspectBatchPreflight, } from './batch-preflight.js';
+export { BATCH_LAST_LEDGER_OFFSET, BATCH_TIME_MARGIN_SEC, DEFAULT_BATCH_FEE_CAP_DROPS, LSF_DEPOSIT_AUTH, LSF_GLOBAL_FREEZE, LSF_MPT_AUTHORIZED, LSF_MPT_LOCKED, LSF_MPT_REQUIRE_AUTH, LSF_REQUIRE_AUTH, PUBLIC_FULFILLMENT_GUIDANCE, inspectBatchPreflight, } from './batch-preflight.js';
 export const TF_INNER_BATCH_TXN = 0x40000000;
 export const BATCH_MIN_INNER = 2;
 export const BATCH_MAX_INNER = 8;
@@ -607,10 +607,26 @@ export async function releaseBatch(o) {
             return resBatch('reconcile', 'batch-not-validated', mode, { batchHash, batchResult, feeDrops: finalFeeDrops });
         }
         if (batchResult && batchResult !== 'tesSUCCESS') {
+            // A validated outer Batch publishes RawTransactions, including inner
+            // Fulfillment bytes, even when the outer result is a tec code. Inner
+            // finishes are applied only after an outer tesSUCCESS.
             for (const item of prepared)
                 o.registry.setState(item.intent.intentId, 'failed', { txHash: batchHash, reason: batchResult });
+            const outcomes = prepared.map((item, i) => ({
+                intentId: item.intent.intentId,
+                status: 'not-applied',
+                reason: `batch-result:${batchResult}`,
+                innerHash: innerHashes[i],
+            }));
+            const publicFulfillments = await publicFulfillmentReport(o.client, prepared, outcomes);
             wipePrepared(prepared);
-            return resBatch('reconcile', `batch-result:${batchResult}`, mode, { batchHash, batchResult, feeDrops: finalFeeDrops });
+            return resBatch('reconcile', `batch-result:${batchResult}: fulfillments-public`, mode, {
+                batchHash,
+                batchResult,
+                feeDrops: finalFeeDrops,
+                outcomes,
+                ...(publicFulfillments.length ? { publicFulfillments } : {}),
+            });
         }
         const batchLedger = Number(submitted?.result?.ledger_index ?? submitted?.result?.ledger_index);
         const outcomes = [];

@@ -2,7 +2,7 @@ import { type MemoryPolicyRegistry } from './registry.js';
 import { type StrictBackend, type StrictReleaseStatus, type StrictTemplate, type TrustMode, type XrplLike } from './strict-release.js';
 import { type ShareHolder } from './threshold-release.js';
 import type { SettlementIntent } from './intent.js';
-export { BATCH_LAST_LEDGER_OFFSET, BATCH_TIME_MARGIN_SEC, DEFAULT_BATCH_FEE_CAP_DROPS, LSF_DEPOSIT_AUTH, PUBLIC_FULFILLMENT_GUIDANCE, inspectBatchPreflight, } from './batch-preflight.js';
+export { BATCH_LAST_LEDGER_OFFSET, BATCH_TIME_MARGIN_SEC, DEFAULT_BATCH_FEE_CAP_DROPS, LSF_DEPOSIT_AUTH, LSF_GLOBAL_FREEZE, LSF_MPT_AUTHORIZED, LSF_MPT_LOCKED, LSF_MPT_REQUIRE_AUTH, LSF_REQUIRE_AUTH, PUBLIC_FULFILLMENT_GUIDANCE, inspectBatchPreflight, } from './batch-preflight.js';
 export declare const TF_INNER_BATCH_TXN = 1073741824;
 export declare const BATCH_MIN_INNER = 2;
 export declare const BATCH_MAX_INNER = 8;

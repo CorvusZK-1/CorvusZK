@@ -5,21 +5,39 @@
  * the whole batch is refused and nothing is submitted. This reduces races; it
  * cannot close the window between the read and ledger close.
  *
+ * Token checks follow rippled 3.5.0 EscrowFinish:
+ * - IOU RequireAuth: destination must be issuer-authorized (`peer_authorized`
+ *   on the destination's `account_lines`).
+ * - IOU finish fails on deep freeze only. Regular freeze and global freeze
+ *   still allow EscrowFinish.
+ * - IOU trust-line limit is enforced only when the submitter is not the
+ *   destination. Multiple finishes to the same line are summed.
+ * - MPT: `lsfMPTLocked` is 0x00000001 on both MPToken and MPTokenIssuance;
+ *   `lsfMPTAuthorized` is 0x00000002. Issuance `lsfMPTRequireAuth` requires
+ *   the holder to be authorized.
+ *
  * Never log a preimage, fulfillment, or share bytes.
  */
 import * as xrpl from 'xrpl';
-import { escrowAmountsEqual, toXrplAmount } from './escrow-amount.js';
+import { escrowAmountsEqual, normalizeCurrency, toXrplAmount } from './escrow-amount.js';
 import { settlementIntentAmount } from './intent.js';
 export const LSF_DEPOSIT_AUTH = 0x01000000;
 export const LSF_REQUIRE_AUTH = 0x00040000;
 export const LSF_GLOBAL_FREEZE = 0x00400000;
-export const LSF_MPT_LOCKED = 0x00000002;
+/** MPToken and MPTokenIssuance: locked / frozen. */
+export const LSF_MPT_LOCKED = 0x00000001;
+/** MPToken: issuer authorized this holder. */
+export const LSF_MPT_AUTHORIZED = 0x00000002;
+/** MPTokenIssuance: holders must be authorized. */
+export const LSF_MPT_REQUIRE_AUTH = 0x00000004;
 /** Seconds of slack after FinishAfter and before CancelAfter, using validated close time. */
 export const BATCH_TIME_MARGIN_SEC = 60;
 /** LastLedgerSequence = validated ledger index + this offset. */
 export const BATCH_LAST_LEDGER_OFFSET = 8;
 /** Default fee cap: 1 XRP. Callers may set a tighter `maxFeeDrops`. */
 export const DEFAULT_BATCH_FEE_CAP_DROPS = '1000000';
+/** rippled default MPT MaximumAmount when the issuance omits the field. */
+const MPT_DEFAULT_MAX = 0x7fffffffffffffffn;
 export const PUBLIC_FULFILLMENT_GUIDANCE = 'fulfillment-public: this escrow is not settled. Finish it promptly with an authorized EscrowFinish, or wait until CancelAfter and submit EscrowCancel. Funds can only go to the fixed destination or back to the payer.';
 function fail(status, reason) {
     return { ok: false, status, reason };
@@ -37,6 +55,37 @@ function dropsOf(v) {
     if (typeof v === 'string' && /^(0|[1-9][0-9]*)$/.test(v))
         return BigInt(v);
     return null;
+}
+function parseDecimal(v) {
+    if (typeof v !== 'string' && typeof v !== 'number')
+        return null;
+    const s = String(v);
+    const m = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.exec(s);
+    if (!m)
+        return null;
+    const frac = m[3] ?? '';
+    const n = BigInt(m[2] + frac) * (m[1] === '-' ? -1n : 1n);
+    return { n, scale: frac.length };
+}
+function align(a, b) {
+    const scale = Math.max(a.scale, b.scale);
+    return {
+        a: a.n * 10n ** BigInt(scale - a.scale),
+        b: b.n * 10n ** BigInt(scale - b.scale),
+        scale,
+    };
+}
+function addDecimal(a, b) {
+    const x = align(a, b);
+    return { n: x.a + x.b, scale: x.scale };
+}
+function cmpDecimal(a, b) {
+    const x = align(a, b);
+    if (x.a < x.b)
+        return -1;
+    if (x.a > x.b)
+        return 1;
+    return 0;
 }
 async function readValidatedLedger(client) {
     try {
@@ -126,23 +175,34 @@ function currencyMatches(got, want) {
         return false;
     if (got === want)
         return true;
-    return got.toUpperCase() === want.toUpperCase();
+    try {
+        return normalizeCurrency(got) === normalizeCurrency(want);
+    }
+    catch {
+        return got.toUpperCase() === want.toUpperCase();
+    }
 }
-async function iouReceivable(client, destination, amount) {
+function destCanCoverNewHolding(dest, reserveBase, reserveInc, extraOwnerCount) {
+    const balance = dropsOf(dest.Balance);
+    const ownerCount = Number(dest.OwnerCount ?? 0);
+    if (balance == null || !Number.isInteger(ownerCount) || ownerCount < 0)
+        return false;
+    const need = reserveBase + reserveInc * BigInt(ownerCount + extraOwnerCount);
+    return balance >= need;
+}
+async function iouReceivable(client, destination, destData, amount, submitter, reserveBase, reserveInc, newHoldings) {
     if (destination === amount.issuer)
-        return null;
+        return { fail: null, line: null };
     let issuer;
     try {
         issuer = await accountInfo(client, amount.issuer);
     }
     catch {
-        return fail('unavailable', 'xrpl-unavailable');
+        return { fail: fail('unavailable', 'xrpl-unavailable') };
     }
     if (!issuer)
-        return fail('refused', `iou-issuer-missing:${amount.issuer}`);
+        return { fail: fail('refused', `iou-issuer-missing:${amount.issuer}`) };
     const issuerFlags = flagsOf(issuer);
-    if (issuerFlags & LSF_GLOBAL_FREEZE)
-        return fail('refused', `iou-global-freeze:${amount.currency}:${amount.issuer}`);
     let marker;
     let line;
     try {
@@ -160,20 +220,54 @@ async function iouReceivable(client, destination, amount) {
         } while (!line && marker);
     }
     catch {
-        return fail('unavailable', 'xrpl-unavailable');
+        return { fail: fail('unavailable', 'xrpl-unavailable') };
     }
-    if (!line)
-        return fail('refused', `missing-trust-line:${amount.currency}:${amount.issuer}`);
-    if (line.freeze === true || line.freeze_peer === true || line.deep_freeze === true || line.deep_freeze_peer === true) {
-        return fail('refused', `iou-frozen:${amount.currency}:${amount.issuer}`);
+    const destIsSubmitter = submitter === destination;
+    if (!line) {
+        if (!destIsSubmitter)
+            return { fail: fail('refused', `missing-trust-line:${amount.currency}:${amount.issuer}`) };
+        const extra = (newHoldings.get(destination) ?? 0) + 1;
+        if (!destCanCoverNewHolding(destData, reserveBase, reserveInc, extra)) {
+            return { fail: fail('refused', `iou-line-reserve:${amount.currency}:${amount.issuer}`) };
+        }
+        newHoldings.set(destination, extra);
+        if ((issuerFlags & LSF_REQUIRE_AUTH) !== 0) {
+            return { fail: fail('refused', `iou-not-authorized:${amount.currency}:${amount.issuer}`) };
+        }
+        return { fail: null, line: null };
     }
-    if ((issuerFlags & LSF_REQUIRE_AUTH) && line.authorized !== true) {
-        return fail('refused', `iou-not-authorized:${amount.currency}:${amount.issuer}`);
+    if (line.deep_freeze === true || line.deep_freeze_peer === true) {
+        return { fail: fail('refused', `iou-deep-frozen:${amount.currency}:${amount.issuer}`) };
     }
-    return null;
+    // Destination account_lines: `authorized` is the destination's own auth flag;
+    // issuer approval of the destination is `peer_authorized`.
+    if ((issuerFlags & LSF_REQUIRE_AUTH) !== 0 && line.peer_authorized !== true) {
+        return { fail: fail('refused', `iou-not-authorized:${amount.currency}:${amount.issuer}`) };
+    }
+    const parsedAmount = parseDecimal(amount.value);
+    const limit = parseDecimal(line.limit);
+    const balance = parseDecimal(line.balance);
+    if (!parsedAmount || !limit || !balance) {
+        return { fail: fail('refused', `iou-line-unreadable:${amount.currency}:${amount.issuer}`) };
+    }
+    if (destIsSubmitter)
+        return { fail: null, line: null };
+    return {
+        fail: null,
+        line: {
+            destination,
+            issuer: amount.issuer,
+            currency: amount.currency,
+            amount: parsedAmount,
+            limit,
+            balance,
+        },
+    };
 }
-async function mptReceivable(client, destination, amount) {
+async function mptReceivable(client, destination, destData, amount, submitter, reserveBase, reserveInc, newHoldings) {
     let issuer = '';
+    let issuanceFlags = 0;
+    let max = MPT_DEFAULT_MAX;
     try {
         const issuance = await client.request({
             command: 'ledger_entry',
@@ -182,34 +276,119 @@ async function mptReceivable(client, destination, amount) {
         });
         const node = issuance?.result?.node;
         if (!node)
-            return fail('refused', `mpt-issuance-missing:${amount.mpt_issuance_id}`);
+            return { fail: fail('refused', `mpt-issuance-missing:${amount.mpt_issuance_id}`) };
         issuer = String(node.Issuer ?? '');
+        issuanceFlags = flagsOf(node);
+        if (node.MaximumAmount != null) {
+            const parsed = dropsOf(node.MaximumAmount);
+            if (parsed == null)
+                return { fail: fail('refused', `mpt-issuance-unreadable:${amount.mpt_issuance_id}`) };
+            max = parsed;
+        }
     }
     catch (e) {
         const code = e?.data?.error;
         if (code === 'entryNotFound')
-            return fail('refused', `mpt-issuance-missing:${amount.mpt_issuance_id}`);
-        return fail('unavailable', 'xrpl-unavailable');
+            return { fail: fail('refused', `mpt-issuance-missing:${amount.mpt_issuance_id}`) };
+        return { fail: fail('unavailable', 'xrpl-unavailable') };
     }
     if (destination === issuer)
-        return null;
+        return { fail: null, hold: null };
+    if ((issuanceFlags & LSF_MPT_LOCKED) !== 0) {
+        return { fail: fail('refused', `mpt-issuance-locked:${amount.mpt_issuance_id}`) };
+    }
+    let token;
     try {
         const held = await client.request({
             command: 'ledger_entry',
             mptoken: { mpt_issuance_id: amount.mpt_issuance_id, account: destination },
             ledger_index: 'validated',
         });
-        const token = held?.result?.node;
-        if (!token)
-            return fail('refused', `mpt-not-held:${amount.mpt_issuance_id}`);
-        if (Number(token.Flags ?? 0) & LSF_MPT_LOCKED)
-            return fail('refused', `mpt-locked:${amount.mpt_issuance_id}`);
+        token = held?.result?.node;
     }
     catch (e) {
         const code = e?.data?.error;
-        if (code === 'entryNotFound')
-            return fail('refused', `mpt-not-held:${amount.mpt_issuance_id}`);
-        return fail('unavailable', 'xrpl-unavailable');
+        if (code !== 'entryNotFound')
+            return { fail: fail('unavailable', 'xrpl-unavailable') };
+    }
+    const destIsSubmitter = submitter === destination;
+    const requireAuth = (issuanceFlags & LSF_MPT_REQUIRE_AUTH) !== 0;
+    if (!token) {
+        if (requireAuth)
+            return { fail: fail('refused', `mpt-not-authorized:${amount.mpt_issuance_id}`) };
+        if (!destIsSubmitter)
+            return { fail: fail('refused', `mpt-not-held:${amount.mpt_issuance_id}`) };
+        const extra = (newHoldings.get(destination) ?? 0) + 1;
+        if (!destCanCoverNewHolding(destData, reserveBase, reserveInc, extra)) {
+            return { fail: fail('refused', `mpt-reserve:${amount.mpt_issuance_id}`) };
+        }
+        newHoldings.set(destination, extra);
+        const add = dropsOf(amount.value);
+        if (add == null)
+            return { fail: fail('refused', `mpt-amount-unreadable:${amount.mpt_issuance_id}`) };
+        return {
+            fail: null,
+            hold: { destination, issuanceId: amount.mpt_issuance_id, amount: add, held: 0n, max },
+        };
+    }
+    const tokenFlags = flagsOf(token);
+    if ((tokenFlags & LSF_MPT_LOCKED) !== 0) {
+        return { fail: fail('refused', `mpt-locked:${amount.mpt_issuance_id}`) };
+    }
+    if (requireAuth && (tokenFlags & LSF_MPT_AUTHORIZED) === 0) {
+        return { fail: fail('refused', `mpt-not-authorized:${amount.mpt_issuance_id}`) };
+    }
+    const add = dropsOf(amount.value);
+    const heldAmt = dropsOf(token.MPTAmount ?? '0');
+    if (add == null || heldAmt == null) {
+        return { fail: fail('refused', `mpt-amount-unreadable:${amount.mpt_issuance_id}`) };
+    }
+    return {
+        fail: null,
+        hold: { destination, issuanceId: amount.mpt_issuance_id, amount: add, held: heldAmt, max },
+    };
+}
+function checkSummedIouLimits(lines) {
+    const groups = new Map();
+    for (const line of lines) {
+        const key = `${line.destination}:${line.issuer}:${line.currency}`;
+        const prev = groups.get(key);
+        if (!prev) {
+            groups.set(key, {
+                sum: line.amount,
+                limit: line.limit,
+                balance: line.balance,
+                currency: line.currency,
+                issuer: line.issuer,
+            });
+        }
+        else {
+            prev.sum = addDecimal(prev.sum, line.amount);
+        }
+    }
+    for (const g of groups.values()) {
+        const next = addDecimal(g.balance, g.sum);
+        if (cmpDecimal(next, g.limit) > 0) {
+            return fail('refused', `iou-limit-exceeded:${g.currency}:${g.issuer}`);
+        }
+    }
+    return null;
+}
+function checkSummedMptCaps(holds) {
+    const groups = new Map();
+    for (const hold of holds) {
+        const key = `${hold.destination}:${hold.issuanceId}`;
+        const prev = groups.get(key);
+        if (!prev) {
+            groups.set(key, { sum: hold.amount, held: hold.held, max: hold.max, issuanceId: hold.issuanceId });
+        }
+        else {
+            prev.sum += hold.amount;
+        }
+    }
+    for (const g of groups.values()) {
+        if (g.held + g.sum > g.max)
+            return fail('refused', `mpt-max-exceeded:${g.issuanceId}`);
     }
     return null;
 }
@@ -253,6 +432,9 @@ export async function inspectBatchPreflight(o) {
     const reserve = ledger.reserveBase + ledger.reserveInc * BigInt(ownerCount);
     if (balance < fee + reserve)
         return fail('refused', 'submitter-insufficient-balance-or-reserve');
+    const iouLines = [];
+    const mptHolds = [];
+    const newHoldings = new Map();
     for (const intent of o.intents) {
         let node;
         try {
@@ -295,16 +477,26 @@ export async function inspectBatchPreflight(o) {
         }
         const amount = settlementIntentAmount(intent);
         if (amount.asset === 'IOU') {
-            const iouFail = await iouReceivable(o.client, intent.destination, amount);
-            if (iouFail)
-                return iouFail;
+            const iou = await iouReceivable(o.client, intent.destination, dest, amount, o.submitter, ledger.reserveBase, ledger.reserveInc, newHoldings);
+            if (iou.fail)
+                return iou.fail;
+            if (iou.line)
+                iouLines.push(iou.line);
         }
         else if (amount.asset === 'MPT') {
-            const mptFail = await mptReceivable(o.client, intent.destination, amount);
-            if (mptFail)
-                return mptFail;
+            const mpt = await mptReceivable(o.client, intent.destination, dest, amount, o.submitter, ledger.reserveBase, ledger.reserveInc, newHoldings);
+            if (mpt.fail)
+                return mpt.fail;
+            if (mpt.hold)
+                mptHolds.push(mpt.hold);
         }
     }
+    const limitFail = checkSummedIouLimits(iouLines);
+    if (limitFail)
+        return limitFail;
+    const mptFail = checkSummedMptCaps(mptHolds);
+    if (mptFail)
+        return mptFail;
     return {
         ok: true,
         ledgerIndex: ledger.ledgerIndex,
