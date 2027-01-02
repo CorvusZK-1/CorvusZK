@@ -389,6 +389,25 @@ test('outer tesSUCCESS with ALLORNOTHING inner failure leaves both not-applied',
   assert.equal(r.outcomes.every((o) => o.status !== 'settled'), true);
 });
 
+test('failed ALLORNOTHING batch: the submitted outer transaction carries every valid fulfillment', async () => {
+  const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
+  const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
+  const { r, client } = await release([a, b], {
+    xrpl: { innerResults: [{ omit: true }, { omit: true }] },
+  });
+  assert.equal(r.batchResult, 'tesSUCCESS');
+  assert.equal(r.outcomes.every((o) => o.status === 'not-applied'), true);
+  // Round-trip through the XRPL binary format. Mocked client: this checks what the SDK submits.
+  const outer = xrpl.decode(xrpl.encode(client.sent[0]));
+  assert.equal(outer.RawTransactions.length, 2);
+  for (const [i, s] of [a, b].entries()) {
+    const inner = outer.RawTransactions[i].RawTransaction;
+    assert.equal(inner.OfferSequence, s.intent.offerSequence);
+    assert.equal(inner.Condition, s.intent.condition);
+    assert.equal(k.validateFulfillment(inner.Fulfillment, s.intent.condition), true);
+  }
+});
+
 test('ONLYONE: first success settles; later inner is not-applied', async () => {
   const a = makeIntent({ offerSequence: 17, intentId: 'intent-a' });
   const b = makeIntent({ offerSequence: 18, intentId: 'intent-b' });
