@@ -4,9 +4,10 @@
  *   npm run build && npm run example:batch-release
  *   node examples/batch-release-demo.mjs --live
  *
- * Faucet-funds throwaway testnet wallets, creates two XRP crypto-condition escrows
- * (and one IOU TokenEscrow when the issuer flag can be set), then releases them in
- * one ALLORNOTHING Batch.
+ * Faucet-funds throwaway testnet wallets, creates one XRP crypto-condition escrow,
+ * one IOU TokenEscrow from a RequireAuth issuer whose destination is peer_authorized,
+ * and one MPT TokenEscrow from a RequireAuth issuance with an authorized holder,
+ * then releases them in one ALLORNOTHING Batch.
  *
  * The Midnight eligibility check in this demo is SIMULATED. A local StrictBackend
  * returns verified ledger state with the revealed preimage. It is not a Midnight
@@ -87,45 +88,84 @@ function makeIntent({ owner, destination, offerSequence, condition, cancelAfter,
   });
 }
 
-async function tryTokenEscrow(client, issuer, payer, destination) {
-  try {
-    const set = await client.submitAndWait(
-      { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 17 },
-      { wallet: issuer },
-    );
-    const setCode = set.result.meta.TransactionResult;
-    if (setCode !== 'tesSUCCESS') return { ok: false, reason: 'issuer-flag:' + setCode };
-    const support = await k.checkIssuerTokenEscrowSupport(client, issuer.address);
-    if (!support.supported) return { ok: false, reason: support.reason };
-    for (const wallet of [payer, destination]) {
-      const trust = await client.submitAndWait(
-        {
-          TransactionType: 'TrustSet',
-          Account: wallet.address,
-          LimitAmount: { currency: 'USD', issuer: issuer.address, value: '1000' },
-        },
-        { wallet },
-      );
-      if (trust.result.meta.TransactionResult !== 'tesSUCCESS') {
-        return { ok: false, reason: 'trustset:' + trust.result.meta.TransactionResult };
-      }
-    }
-    const pay = await client.submitAndWait(
-      {
-        TransactionType: 'Payment',
-        Account: issuer.address,
-        Destination: payer.address,
-        Amount: { currency: 'USD', issuer: issuer.address, value: '25' },
-      },
-      { wallet: issuer },
-    );
-    if (pay.result.meta.TransactionResult !== 'tesSUCCESS') {
-      return { ok: false, reason: 'issuer-payment:' + pay.result.meta.TransactionResult };
-    }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+async function submitOk(client, tx, wallet, label) {
+  const r = await client.submitAndWait(tx, { wallet });
+  const code = r.result.meta.TransactionResult;
+  log(label, `${r.result.hash} ${code}`);
+  if (code !== 'tesSUCCESS') throw new Error(label + ' failed: ' + code);
+  return r;
+}
+
+async function setupRequireAuthIou(client, issuer, payer, destination) {
+  await submitOk(client, { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 2 }, issuer, 'issuer RequireAuth');
+  await submitOk(client, { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 17 }, issuer, 'issuer AllowTrustLineLocking');
+  for (const wallet of [payer, destination]) {
+    await submitOk(client, {
+      TransactionType: 'TrustSet',
+      Account: wallet.address,
+      LimitAmount: { currency: 'USD', issuer: issuer.address, value: '1000' },
+    }, wallet, 'TrustSet ' + wallet.address);
   }
+  for (const wallet of [payer, destination]) {
+    await submitOk(client, {
+      TransactionType: 'TrustSet',
+      Account: issuer.address,
+      LimitAmount: { currency: 'USD', issuer: wallet.address, value: '0' },
+      Flags: 0x00010000,
+    }, issuer, 'authorize ' + wallet.address);
+  }
+  const lines = await client.request({
+    command: 'account_lines',
+    account: destination.address,
+    peer: issuer.address,
+    ledger_index: 'validated',
+  });
+  const line = (lines.result.lines ?? []).find((l) => l.currency === 'USD');
+  log('destination peer_authorized', String(line?.peer_authorized === true));
+  log('destination authorized', String(line?.authorized === true));
+  if (line?.peer_authorized !== true) throw new Error('destination is not peer_authorized');
+  await submitOk(client, {
+    TransactionType: 'Payment',
+    Account: issuer.address,
+    Destination: payer.address,
+    Amount: { currency: 'USD', issuer: issuer.address, value: '25' },
+  }, issuer, 'IOU payment to payer');
+}
+
+async function setupRequireAuthMpt(client, issuer, payer, destination) {
+  const created = await submitOk(client, {
+    TransactionType: 'MPTokenIssuanceCreate',
+    Account: issuer.address,
+    Flags: {
+      tfMPTCanLock: true,
+      tfMPTRequireAuth: true,
+      tfMPTCanEscrow: true,
+      tfMPTCanTransfer: true,
+    },
+  }, issuer, 'MPTokenIssuanceCreate');
+  const issuanceId = created.result.meta?.mpt_issuance_id;
+  if (!issuanceId) throw new Error('MPTokenIssuanceCreate missing mpt_issuance_id');
+  log('mpt_issuance_id', issuanceId);
+  for (const wallet of [payer, destination]) {
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: wallet.address,
+      MPTokenIssuanceID: issuanceId,
+    }, wallet, 'holder authorize ' + wallet.address);
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: issuer.address,
+      MPTokenIssuanceID: issuanceId,
+      Holder: wallet.address,
+    }, issuer, 'issuer authorize ' + wallet.address);
+  }
+  await submitOk(client, {
+    TransactionType: 'Payment',
+    Account: issuer.address,
+    Destination: payer.address,
+    Amount: { mpt_issuance_id: issuanceId, value: '100' },
+  }, issuer, 'MPT payment to payer');
+  return issuanceId;
 }
 
 async function runLive() {
@@ -136,14 +176,17 @@ async function runLive() {
   const fund = () => client.fundWallet(null, { faucetHost: 'faucet.altnet.rippletest.net' });
   const { wallet: payer } = await fund();
   const { wallet: destination } = await fund();
-  const { wallet: issuer } = await fund();
+  const { wallet: iouIssuer } = await fund();
+  const { wallet: mptIssuer } = await fund();
   log('payer', payer.address);
   log('destination', destination.address);
+  log('iouIssuer', iouIssuer.address);
+  log('mptIssuer', mptIssuer.address);
 
   const artifact = crypto.randomBytes(32).toString('hex');
   const created = [];
 
-  for (let i = 0; i < 2; i++) {
+  {
     const sampled = k.createCryptoCondition();
     const preimage = k.preimageFromFulfillment(sampled.fulfillment);
     const esc = await k.createEscrow(client, payer, {
@@ -153,7 +196,7 @@ async function runLive() {
       cancelAfterSec: 3600,
     });
     if (esc.result !== 'tesSUCCESS') throw new Error('EscrowCreate failed: ' + esc.result);
-    log(`XRP EscrowCreate ${i + 1}`, `${esc.hash} seq=${esc.offerSequence}`);
+    log('XRP EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
     created.push({
       kind: 'XRP',
       hash: esc.hash,
@@ -165,35 +208,48 @@ async function runLive() {
     });
   }
 
-  const tokenReady = await tryTokenEscrow(client, issuer, payer, destination);
-  if (tokenReady.ok) {
+  await setupRequireAuthIou(client, iouIssuer, payer, destination);
+  {
     const sampled = k.createCryptoCondition();
     const preimage = k.preimageFromFulfillment(sampled.fulfillment);
-    try {
-      const esc = await k.createEscrow(client, payer, {
-        destination: destination.address,
-        amount: { asset: 'IOU', currency: 'USD', issuer: issuer.address, value: '10' },
-        condition: sampled.condition,
-        cancelAfterSec: 3600,
-      });
-      if (esc.result === 'tesSUCCESS') {
-        log('IOU EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
-        created.push({
-          kind: 'IOU',
-          hash: esc.hash,
-          offerSequence: esc.offerSequence,
-          condition: sampled.condition,
-          preimage,
-          amount: { asset: 'IOU', currency: 'USD', issuer: issuer.address, value: '10' },
-        });
-      } else {
-        log('IOU EscrowCreate skipped', esc.result);
-      }
-    } catch (err) {
-      log('IOU EscrowCreate skipped', err instanceof Error ? err.message : String(err));
-    }
-  } else {
-    log('IOU TokenEscrow skipped', tokenReady.reason);
+    const esc = await k.createEscrow(client, payer, {
+      destination: destination.address,
+      amount: { asset: 'IOU', currency: 'USD', issuer: iouIssuer.address, value: '10' },
+      condition: sampled.condition,
+      cancelAfterSec: 3600,
+    });
+    if (esc.result !== 'tesSUCCESS') throw new Error('IOU EscrowCreate failed: ' + esc.result);
+    log('IOU EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
+    created.push({
+      kind: 'IOU',
+      hash: esc.hash,
+      offerSequence: esc.offerSequence,
+      condition: sampled.condition,
+      preimage,
+      amount: { asset: 'IOU', currency: 'USD', issuer: iouIssuer.address, value: '10' },
+    });
+  }
+
+  const issuanceId = await setupRequireAuthMpt(client, mptIssuer, payer, destination);
+  {
+    const sampled = k.createCryptoCondition();
+    const preimage = k.preimageFromFulfillment(sampled.fulfillment);
+    const esc = await k.createEscrow(client, payer, {
+      destination: destination.address,
+      amount: { asset: 'MPT', mpt_issuance_id: issuanceId, value: '10' },
+      condition: sampled.condition,
+      cancelAfterSec: 3600,
+    });
+    if (esc.result !== 'tesSUCCESS') throw new Error('MPT EscrowCreate failed: ' + esc.result);
+    log('MPT EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
+    created.push({
+      kind: 'MPT',
+      hash: esc.hash,
+      offerSequence: esc.offerSequence,
+      condition: sampled.condition,
+      preimage,
+      amount: { asset: 'MPT', mpt_issuance_id: issuanceId, value: '10' },
+    });
   }
 
   const registry = new k.MemoryPolicyRegistry();
@@ -209,7 +265,7 @@ async function runLive() {
     const intentId = 'batch-demo-' + crypto.randomUUID();
     const contractAddress = crypto.randomBytes(32).toString('hex');
     let intent;
-    if (item.kind === 'IOU') {
+    if (item.kind === 'IOU' || item.kind === 'MPT') {
       const now = Math.floor(Date.now() / 1000);
       intent = k.normalizeIntentV3({
         protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,

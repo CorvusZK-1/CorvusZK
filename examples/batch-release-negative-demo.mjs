@@ -8,8 +8,13 @@
  *   1. a wrong revealed preimage refuses the whole batch before submit;
  *   2. a FinishAfter still in the future refuses the whole batch before submit;
  *   3. preflight refusals that send nothing: escrow already gone, CancelAfter
- *      too close, missing IOU trust line, frozen IOU line, DepositAuth without
- *      preauthorization;
+ *      too close, missing IOU trust line, deep-frozen IOU line, IOU RequireAuth
+ *      without issuer authorization, trust-line limit below the escrow amount
+ *      (and two escrows summed against one line), locked MPToken holder,
+ *      unauthorized holder on a RequireAuth MPT issuance, issuance-level locked
+ *      MPT, DepositAuth without preauthorization;
+ *   3b. standalone EscrowFinish controls that record tecLIMIT_EXCEEDED and
+ *      tecLOCKED on throwaway escrows;
  *   4. after inspection, one escrow is finished out of band so the ALLORNOTHING
  *      Batch is submitted with an inner EscrowFinish that fails on-ledger;
  *      publicFulfillments lists leftover escrows and nothing is settled;
@@ -489,27 +494,160 @@ async function runCloseCancelPreflight(client, payer, destination, artifact) {
   wipeCreated(created);
 }
 
+async function submitOk(client, tx, wallet, label) {
+  const r = await client.submitAndWait(tx, { wallet });
+  const code = r.result.meta.TransactionResult;
+  log(label, `${r.result.hash} ${code}`);
+  if (code !== 'tesSUCCESS') throw new Error(label + ' failed: ' + code);
+  return r;
+}
+
 async function tryTokenSetup(client, issuer, payer, destination) {
-  const set = await client.submitAndWait(
-    { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 17 },
-    { wallet: issuer },
-  );
-  if (set.result.meta.TransactionResult !== 'tesSUCCESS') throw new Error('issuer flag failed');
+  await submitOk(client, { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 17 }, issuer, 'issuer AllowTrustLineLocking');
   for (const wallet of [payer, destination]) {
-    const trust = await client.submitAndWait({
+    await submitOk(client, {
       TransactionType: 'TrustSet',
       Account: wallet.address,
       LimitAmount: { currency: 'USD', issuer: issuer.address, value: '1000' },
-    }, { wallet });
-    if (trust.result.meta.TransactionResult !== 'tesSUCCESS') throw new Error('TrustSet failed');
+    }, wallet, 'TrustSet');
   }
-  const pay = await client.submitAndWait({
+  await submitOk(client, {
     TransactionType: 'Payment',
     Account: issuer.address,
     Destination: payer.address,
-    Amount: { currency: 'USD', issuer: issuer.address, value: '50' },
-  }, { wallet: issuer });
-  if (pay.result.meta.TransactionResult !== 'tesSUCCESS') throw new Error('issuer payment failed');
+    Amount: { currency: 'USD', issuer: issuer.address, value: '200' },
+  }, issuer, 'issuer payment');
+}
+
+async function createIouEscrowAmount(client, payer, destination, issuer, value) {
+  const sampled = k.createCryptoCondition();
+  const preimage = Buffer.from(k.preimageFromFulfillment(sampled.fulfillment));
+  const esc = await k.createEscrow(client, payer, {
+    destination,
+    amount: { asset: 'IOU', currency: 'USD', issuer: issuer.address, value },
+    condition: sampled.condition,
+    cancelAfterSec: 3600,
+  });
+  if (esc.result !== 'tesSUCCESS') throw new Error('IOU EscrowCreate failed: ' + esc.result);
+  log('IOU EscrowCreate', `${esc.hash} seq=${esc.offerSequence} value=${value}`);
+  return {
+    hash: esc.hash,
+    offerSequence: esc.offerSequence,
+    condition: sampled.condition,
+    fulfillment: sampled.fulfillment,
+    preimage,
+    finishAfter: null,
+    amount: { asset: 'IOU', currency: 'USD', issuer: issuer.address, value },
+  };
+}
+
+async function buildTokenRequests(client, payer, destination, created, artifact, prefix) {
+  const registry = new k.MemoryPolicyRegistry();
+  const requests = [];
+  const backendEntries = [];
+  for (const item of created) {
+    const le = await client.request({
+      command: 'ledger_entry',
+      escrow: { owner: payer.address, seq: item.offerSequence },
+      ledger_index: 'validated',
+    });
+    const node = le.result.node;
+    const intentId = prefix + crypto.randomUUID();
+    const contractAddress = crypto.randomBytes(32).toString('hex');
+    const now = Math.floor(Date.now() / 1000);
+    const intent = k.normalizeIntentV3({
+      protocolVersion: 3, domain: 'corvuszk:intent:v3', environment: 'testnet', xrplNetworkId: 1,
+      owner: payer.address, offerSequence: item.offerSequence, destination: destination.address, destinationTag: null,
+      amount: item.amount, condition: item.condition, finishAfter: null, cancelAfter: node.CancelAfter,
+      midnightNetwork: 'preview', circuitArtifactId: artifact,
+      policyId: 'corvuszk-batch-negative', policyVersion: 1,
+      issuerX: '1', issuerY: '2', credentialType: 'kyc-pass', asOf: String(now),
+      intentId, issuedAt: now, expiresAt: now + 1800,
+    });
+    const hash = k.settlementIntentHash(intent);
+    registry.registerIntent(intent.intentId, hash);
+    registry.bindContract(intent.intentId, contractAddress);
+    backendEntries.push({
+      artifact,
+      contractAddress,
+      ledger: {
+        proven: true,
+        preimageRevealed: true,
+        revealedPreimage: Buffer.from(item.preimage).toString('hex'),
+        credentialNullifier: crypto.randomBytes(32).toString('hex'),
+        intentHash: hash,
+      },
+    });
+    requests.push({ intent, contractAddress, contractTemplate: 'eligibility_v2' });
+  }
+  return { registry, requests, backend: simulatedBackend(backendEntries) };
+}
+
+async function runTokenPreflight(client, title, payer, destination, created, artifact, submitter) {
+  console.log('\n==== preflight: ' + title + ' ====');
+  const beforeSeq = await accountSequence(client, submitter.address);
+  const { registry, requests, backend } = await buildTokenRequests(client, payer, destination, created, artifact, 'batch-neg-tok-');
+  const released = await k.releaseBatch({
+    client,
+    submitter,
+    backend,
+    registry,
+    requests,
+    trustMode: 'trusted-policy-party',
+    mode: 'ALLORNOTHING',
+    contractTemplate: 'eligibility_v2',
+  });
+  const afterSeq = await accountSequence(client, submitter.address);
+  const batchSeen = await accountHasBatch(client, submitter.address);
+  let escrowsRemain = true;
+  for (const item of created) {
+    if (!(await escrowExists(client, payer.address, item.offerSequence))) escrowsRemain = false;
+  }
+  assertPrecheck(title, released, registry, requests, beforeSeq, afterSeq, batchSeen, escrowsRemain);
+}
+
+async function createMptEscrow(client, payer, destination, issuanceId, value) {
+  const sampled = k.createCryptoCondition();
+  const preimage = Buffer.from(k.preimageFromFulfillment(sampled.fulfillment));
+  const esc = await k.createEscrow(client, payer, {
+    destination,
+    amount: { asset: 'MPT', mpt_issuance_id: issuanceId, value },
+    condition: sampled.condition,
+    cancelAfterSec: 3600,
+  });
+  if (esc.result !== 'tesSUCCESS') throw new Error('MPT EscrowCreate failed: ' + esc.result);
+  log('MPT EscrowCreate', `${esc.hash} seq=${esc.offerSequence}`);
+  return {
+    hash: esc.hash,
+    offerSequence: esc.offerSequence,
+    condition: sampled.condition,
+    fulfillment: sampled.fulfillment,
+    preimage,
+    finishAfter: null,
+    amount: { asset: 'MPT', mpt_issuance_id: issuanceId, value },
+  };
+}
+
+async function setupMptIssuance(client, issuer, holder, { requireAuth }) {
+  const flags = {
+    tfMPTCanLock: true,
+    tfMPTCanEscrow: true,
+    tfMPTCanTransfer: true,
+  };
+  if (requireAuth) flags.tfMPTRequireAuth = true;
+  const created = await submitOk(client, {
+    TransactionType: 'MPTokenIssuanceCreate',
+    Account: issuer.address,
+    Flags: flags,
+  }, issuer, 'MPTokenIssuanceCreate');
+  const issuanceId = created.result.meta?.mpt_issuance_id;
+  if (!issuanceId) throw new Error('missing mpt_issuance_id');
+  await submitOk(client, {
+    TransactionType: 'MPTokenAuthorize',
+    Account: holder.address,
+    MPTokenIssuanceID: issuanceId,
+  }, holder, 'holder MPTokenAuthorize');
+  return issuanceId;
 }
 
 async function createIouEscrow(client, payer, destination, issuer) {
@@ -695,11 +833,19 @@ async function runLive() {
   const { wallet: stranger } = await fund();
   const { wallet: issuer } = await fund();
   const { wallet: destNoLine } = await fund();
+  const { wallet: authIssuer } = await fund();
+  const { wallet: limitDest } = await fund();
+  const { wallet: mptIssuer } = await fund();
+  const { wallet: mptDest } = await fund();
   log('payer', payer.address);
   log('destination', destination.address);
   log('stranger', stranger.address);
   log('issuer', issuer.address);
   log('destNoLine', destNoLine.address);
+  log('authIssuer', authIssuer.address);
+  log('limitDest', limitDest.address);
+  log('mptIssuer', mptIssuer.address);
+  log('mptDest', mptDest.address);
   const artifact = crypto.randomBytes(32).toString('hex');
 
   const wrong = [
@@ -721,15 +867,244 @@ async function runLive() {
 
   await tryTokenSetup(client, issuer, payer, destination);
   await runIouPreflight(client, 'missing trust line', payer, destNoLine, issuer, artifact, async () => {}, destination);
-  await runIouPreflight(client, 'frozen trust line', payer, destination, issuer, artifact, async () => {
+  await runIouPreflight(client, 'deep-frozen trust line', payer, destination, issuer, artifact, async () => {
     const freeze = await client.submitAndWait({
       TransactionType: 'TrustSet',
       Account: issuer.address,
       LimitAmount: { currency: 'USD', issuer: destination.address, value: '1000' },
-      Flags: 0x00100000,
+      Flags: 0x00100000 | 0x00400000,
     }, { wallet: issuer });
-    log('TrustSet freeze dest', `${freeze.result.hash} ${freeze.result.meta.TransactionResult}`);
+    log('TrustSet deep-freeze dest', `${freeze.result.hash} ${freeze.result.meta.TransactionResult}`);
   });
+
+  await submitOk(client, { TransactionType: 'AccountSet', Account: destination.address, SetFlag: 8 }, destination, 'dest DefaultRipple');
+  await submitOk(client, { TransactionType: 'AccountSet', Account: authIssuer.address, SetFlag: 2 }, authIssuer, 'authIssuer RequireAuth');
+  await submitOk(client, { TransactionType: 'AccountSet', Account: authIssuer.address, SetFlag: 17 }, authIssuer, 'authIssuer locking');
+  await submitOk(client, {
+    TransactionType: 'TrustSet',
+    Account: payer.address,
+    LimitAmount: { currency: 'USD', issuer: authIssuer.address, value: '1000' },
+  }, payer, 'payer trust authIssuer');
+  await submitOk(client, {
+    TransactionType: 'TrustSet',
+    Account: destination.address,
+    LimitAmount: { currency: 'USD', issuer: authIssuer.address, value: '1000' },
+  }, destination, 'dest trust authIssuer');
+  await submitOk(client, {
+    TransactionType: 'TrustSet',
+    Account: authIssuer.address,
+    LimitAmount: { currency: 'USD', issuer: payer.address, value: '0' },
+    Flags: 0x00010000,
+  }, authIssuer, 'authorize payer');
+  await submitOk(client, {
+    TransactionType: 'TrustSet',
+    Account: authIssuer.address,
+    LimitAmount: { currency: 'USD', issuer: destination.address, value: '0' },
+    Flags: 0x00010000,
+  }, authIssuer, 'authorize dest so escrow can be created');
+  await submitOk(client, {
+    TransactionType: 'Payment',
+    Account: authIssuer.address,
+    Destination: payer.address,
+    Amount: { currency: 'USD', issuer: authIssuer.address, value: '40' },
+  }, authIssuer, 'authIssuer payment');
+  {
+    const created = [
+      await createIouEscrowAmount(client, payer, destination.address, authIssuer, '10'),
+      await createIouEscrowAmount(client, payer, destination.address, authIssuer, '10'),
+    ];
+    // Issuer authorization cannot be cleared in place. Delete and recreate the
+    // destination line so peer_authorized is false while the escrows stay open.
+    await submitOk(client, {
+      TransactionType: 'TrustSet',
+      Account: destination.address,
+      LimitAmount: { currency: 'USD', issuer: authIssuer.address, value: '0' },
+    }, destination, 'dest delete authIssuer line');
+    await submitOk(client, {
+      TransactionType: 'TrustSet',
+      Account: destination.address,
+      LimitAmount: { currency: 'USD', issuer: authIssuer.address, value: '1000' },
+    }, destination, 'dest recreate unauthorized line');
+    const lines = await client.request({
+      command: 'account_lines',
+      account: destination.address,
+      peer: authIssuer.address,
+      ledger_index: 'validated',
+    });
+    const line = (lines.result.lines ?? []).find((l) => l.currency === 'USD');
+    log('unauthorized dest peer_authorized', String(line?.peer_authorized === true));
+    if (line?.peer_authorized === true) throw new Error('destination is still peer_authorized');
+    await runTokenPreflight(client, 'IOU RequireAuth destination not authorized', payer, destination, created, artifact, destination);
+    wipeCreated(created);
+  }
+
+  await submitOk(client, { TransactionType: 'AccountSet', Account: issuer.address, SetFlag: 17 }, issuer, 'issuer locking again');
+  await submitOk(client, {
+    TransactionType: 'TrustSet',
+    Account: limitDest.address,
+    LimitAmount: { currency: 'USD', issuer: issuer.address, value: '5' },
+  }, limitDest, 'limitDest TrustSet 5');
+  {
+    const created = [
+      await createIouEscrowAmount(client, payer, limitDest.address, issuer, '10'),
+      await createIouEscrowAmount(client, payer, limitDest.address, issuer, '10'),
+    ];
+    await runTokenPreflight(client, 'trust line limit below escrow amount', payer, limitDest, created, artifact, stranger);
+
+    console.log('\n==== control: standalone EscrowFinish tecLIMIT_EXCEEDED ====');
+    const finish = await client.submitAndWait({
+      TransactionType: 'EscrowFinish',
+      Account: stranger.address,
+      Owner: payer.address,
+      OfferSequence: created[0].offerSequence,
+      Condition: created[0].condition,
+      Fulfillment: created[0].fulfillment,
+    }, { wallet: stranger });
+    log('limit control EscrowFinish', `${finish.result.hash} ${finish.result.meta.TransactionResult}`);
+    if (finish.result.meta.TransactionResult !== 'tecLIMIT_EXCEEDED') {
+      throw new Error('limit control was not tecLIMIT_EXCEEDED: ' + finish.result.meta.TransactionResult);
+    }
+    if (!(await escrowExists(client, payer.address, created[0].offerSequence))) {
+      throw new Error('limit control escrow disappeared');
+    }
+    wipeCreated(created);
+  }
+  {
+    await submitOk(client, {
+      TransactionType: 'Payment',
+      Account: issuer.address,
+      Destination: payer.address,
+      Amount: { currency: 'USD', issuer: issuer.address, value: '20' },
+    }, issuer, 'issuer payment for summed limit');
+    await submitOk(client, {
+      TransactionType: 'TrustSet',
+      Account: limitDest.address,
+      LimitAmount: { currency: 'USD', issuer: issuer.address, value: '15' },
+    }, limitDest, 'limitDest TrustSet 15');
+    const created = [
+      await createIouEscrowAmount(client, payer, limitDest.address, issuer, '10'),
+      await createIouEscrowAmount(client, payer, limitDest.address, issuer, '10'),
+    ];
+    await runTokenPreflight(client, 'summed trust line limit', payer, limitDest, created, artifact, stranger);
+    wipeCreated(created);
+  }
+
+  {
+    const issuanceId = await setupMptIssuance(client, mptIssuer, payer, { requireAuth: false });
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: mptDest.address,
+      MPTokenIssuanceID: issuanceId,
+    }, mptDest, 'mptDest authorize');
+    await submitOk(client, {
+      TransactionType: 'Payment',
+      Account: mptIssuer.address,
+      Destination: payer.address,
+      Amount: { mpt_issuance_id: issuanceId, value: '50' },
+    }, mptIssuer, 'MPT payment');
+    const created = [
+      await createMptEscrow(client, payer, mptDest.address, issuanceId, '10'),
+      await createMptEscrow(client, payer, mptDest.address, issuanceId, '10'),
+    ];
+    await submitOk(client, {
+      TransactionType: 'MPTokenIssuanceSet',
+      Account: mptIssuer.address,
+      MPTokenIssuanceID: issuanceId,
+      Holder: mptDest.address,
+      Flags: 1,
+    }, mptIssuer, 'lock mptDest');
+    await runTokenPreflight(client, 'locked MPToken holder', payer, mptDest, created, artifact, mptDest);
+
+    console.log('\n==== control: standalone EscrowFinish tecLOCKED ====');
+    const finish = await client.submitAndWait({
+      TransactionType: 'EscrowFinish',
+      Account: mptDest.address,
+      Owner: payer.address,
+      OfferSequence: created[0].offerSequence,
+      Condition: created[0].condition,
+      Fulfillment: created[0].fulfillment,
+    }, { wallet: mptDest });
+    log('MPT lock control EscrowFinish', `${finish.result.hash} ${finish.result.meta.TransactionResult}`);
+    if (finish.result.meta.TransactionResult !== 'tecLOCKED') {
+      throw new Error('MPT lock control was not tecLOCKED: ' + finish.result.meta.TransactionResult);
+    }
+    wipeCreated(created);
+  }
+
+  {
+    const { wallet: authMptIssuer } = await fund();
+    const { wallet: unauthDest } = await fund();
+    log('authMptIssuer', authMptIssuer.address);
+    log('unauthDest', unauthDest.address);
+    const issuanceId = await setupMptIssuance(client, authMptIssuer, payer, { requireAuth: true });
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: authMptIssuer.address,
+      MPTokenIssuanceID: issuanceId,
+      Holder: payer.address,
+    }, authMptIssuer, 'authorize payer MPT');
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: unauthDest.address,
+      MPTokenIssuanceID: issuanceId,
+    }, unauthDest, 'unauthDest hold MPT');
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: authMptIssuer.address,
+      MPTokenIssuanceID: issuanceId,
+      Holder: unauthDest.address,
+    }, authMptIssuer, 'authorize unauthDest so escrow can be created');
+    await submitOk(client, {
+      TransactionType: 'Payment',
+      Account: authMptIssuer.address,
+      Destination: payer.address,
+      Amount: { mpt_issuance_id: issuanceId, value: '50' },
+    }, authMptIssuer, 'RequireAuth MPT payment');
+    const created = [
+      await createMptEscrow(client, payer, unauthDest.address, issuanceId, '10'),
+      await createMptEscrow(client, payer, unauthDest.address, issuanceId, '10'),
+    ];
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: authMptIssuer.address,
+      MPTokenIssuanceID: issuanceId,
+      Holder: unauthDest.address,
+      Flags: 1,
+    }, authMptIssuer, 'unauthorize unauthDest');
+    await runTokenPreflight(client, 'unauthorized RequireAuth MPT holder', payer, unauthDest, created, artifact, unauthDest);
+    wipeCreated(created);
+  }
+
+  {
+    const { wallet: lockIssuer } = await fund();
+    const { wallet: lockDest } = await fund();
+    log('lockIssuer', lockIssuer.address);
+    log('lockDest', lockDest.address);
+    const issuanceId = await setupMptIssuance(client, lockIssuer, payer, { requireAuth: false });
+    await submitOk(client, {
+      TransactionType: 'MPTokenAuthorize',
+      Account: lockDest.address,
+      MPTokenIssuanceID: issuanceId,
+    }, lockDest, 'lockDest authorize');
+    await submitOk(client, {
+      TransactionType: 'Payment',
+      Account: lockIssuer.address,
+      Destination: payer.address,
+      Amount: { mpt_issuance_id: issuanceId, value: '50' },
+    }, lockIssuer, 'issuance-lock MPT payment');
+    const created = [
+      await createMptEscrow(client, payer, lockDest.address, issuanceId, '10'),
+      await createMptEscrow(client, payer, lockDest.address, issuanceId, '10'),
+    ];
+    await submitOk(client, {
+      TransactionType: 'MPTokenIssuanceSet',
+      Account: lockIssuer.address,
+      MPTokenIssuanceID: issuanceId,
+      Flags: 1,
+    }, lockIssuer, 'lock issuance');
+    await runTokenPreflight(client, 'issuance-level locked MPT', payer, lockDest, created, artifact, lockDest);
+    wipeCreated(created);
+  }
 
   await runOnLedgerInnerFailure(client, payer, destination, artifact);
   await runDepositAuthNoPreauth(client, payer, destination, stranger, artifact);

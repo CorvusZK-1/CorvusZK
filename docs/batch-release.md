@@ -36,7 +36,7 @@ Immediately before signing, `releaseBatch` re-reads the current validated ledger
 
 - each escrow still exists and matches owner, destination, amount, condition, and time bounds;
 - the escrow is finishable now and should stay so: validated close time is at least 60 seconds after `FinishAfter` (when set) and at least 60 seconds before `CancelAfter`;
-- each destination account exists and can receive: if `lsfDepositAuth` is set, the submitter must be the destination or deposit-preauthorized; IOU destinations need a trust line that is not frozen or deep-frozen, and issuer authorization when `lsfRequireAuth` is set; MPT destinations must hold an unlocked MPToken unless they are the issuer;
+- each destination account exists and can receive: if `lsfDepositAuth` is set, the submitter must be the destination or deposit-preauthorized; IOU destinations need a trust line that is not deep-frozen, issuer authorization (`peer_authorized` on the destination's `account_lines`) when `lsfRequireAuth` is set, and remaining trust-line limit when the submitter is not the destination (several escrows to the same line are summed against limit minus balance); MPT destinations must hold an unlocked (`lsfMPTLocked` = `0x00000001`) and, when the issuance has `lsfMPTRequireAuth`, authorized (`lsfMPTAuthorized` = `0x00000002`) MPToken unless they are the issuer, and the issuance itself must not be locked;
 - the submitter balance covers the batch fee plus the current base and owner reserve;
 - the fee is within `maxFeeDrops` (default 1 XRP) and `client.maxFeeXRP` when that limit is set.
 
@@ -50,13 +50,15 @@ A `Batch` returns `tesSUCCESS` on the outer transaction even when inner transact
 
 Anyone who can submit `EscrowFinish` can copy a published fulfillment and finish a leftover escrow. Funds still go only to the destination fixed in `EscrowCreate`, or back to the payer after `CancelAfter`. This is a delayed partial payout, not a redirect. Testnet Batch [`876CDF2B0219452825237535E7C56A890F6EDB3C08B6C82BF6E874A957F4D3F1`](https://testnet.xrpl.org/transactions/876CDF2B0219452825237535E7C56A890F6EDB3C08B6C82BF6E874A957F4D3F1) validated `tesSUCCESS` with both inner fulfillments in `RawTransactions`; one leftover escrow stayed open through its cancel window.
 
-When a validated Batch leaves any escrow unsettled, `releaseBatch` returns `publicFulfillments`: intent id, owner, offer sequence, destination, inner hash, whether the escrow is still open, and guidance to finish or cancel promptly. Those escrows are never reported as settled. The report does not include fulfillment bytes.
+When a validated Batch leaves any escrow unsettled, `releaseBatch` returns `publicFulfillments`: intent id, owner, offer sequence, destination, inner hash, whether the escrow is still open, and guidance to finish or cancel promptly. Those escrows are never reported as settled. The report does not include fulfillment bytes. A validated outer Batch publishes `RawTransactions` even when the outer result is not `tesSUCCESS`. Inner finishes are applied only after outer `tesSUCCESS`. If the Batch is validated on-ledger, the report lists every inner whose finish was not applied.
 
 ## DepositAuth mode
 
 On current rippled, including testnet 3.5.0, `EscrowFinish` to a destination with `lsfDepositAuth` must be submitted by the destination or by a deposit-preauthorized account. A stranger's finish returns `tecNO_PERMISSION` and the escrow stays. The destination can still finish.
 
 Pass `requireDepositAuthDestination: true` to refuse the batch unless every destination has DepositAuth and the submitter is that destination or preauthorized. Recommended when leftover fulfillments must not be usable by strangers. DepositAuth does not hide the fulfillment; it limits who can use it. Without this mode, a failed batch still publishes fulfillments that any account can submit.
+
+`requireDepositAuthDestination` stops strangers. The destination itself can still finish its own leftover escrows, and the destination can turn DepositAuth off later.
 
 ## Threshold path
 
@@ -113,9 +115,9 @@ npm run example:batch-release
 npm run example:batch-release-negative
 ```
 
-`examples/batch-release-demo.mjs --live` faucet-funds XRPL testnet wallets, creates at least two XRP crypto-condition escrows, and tries one IOU TokenEscrow when the issuer flag can be set. The Midnight check in that demo is **simulated**: a local stub `StrictBackend` returns verified state. It is not a Midnight Preview proof. The script prints the outer Batch hash and each inner EscrowFinish hash, result, and `ParentBatchID`. It does not print preimages, fulfillments, or seeds.
+`examples/batch-release-demo.mjs --live` faucet-funds XRPL testnet wallets and creates one XRP crypto-condition escrow, one IOU TokenEscrow from a RequireAuth issuer whose destination is `peer_authorized`, and one MPT TokenEscrow from a RequireAuth issuance with an authorized holder. The Midnight check in that demo is **simulated**: a local stub `StrictBackend` returns verified state. It is not a Midnight Preview proof. The script prints the outer Batch hash and each inner EscrowFinish hash, result, and `ParentBatchID`. It does not print preimages, fulfillments, or seeds.
 
-`examples/batch-release-negative-demo.mjs --live` is the opt-in negative path. It checks that a wrong preimage, a future `FinishAfter`, a missing escrow, a close `CancelAfter`, a missing or frozen IOU trust line, and DepositAuth without preauthorization refuse before submit. It also forces an ALLORNOTHING inner failure, checks that `publicFulfillments` lists the leftover escrow and that nothing is reported settled, then checks that a stranger cannot finish a DepositAuth destination with the leaked fulfillment (`tecNO_PERMISSION`) and that the destination still can.
+`examples/batch-release-negative-demo.mjs --live` is the opt-in negative path. It checks that a wrong preimage, a future `FinishAfter`, a missing escrow, a close `CancelAfter`, a missing or deep-frozen IOU trust line, an IOU RequireAuth destination the issuer has not authorized, a trust-line limit below the escrow amount (including two escrows summed against one line), a locked MPToken holder, an unauthorized holder on a RequireAuth MPT issuance, an issuance-level locked MPT, and DepositAuth without preauthorization refuse before submit. Standalone EscrowFinish controls record the on-ledger `tecLIMIT_EXCEEDED` and `tecLOCKED` results. It also forces an ALLORNOTHING inner failure, checks that `publicFulfillments` lists the leftover escrow and that nothing is reported settled, then checks that a stranger cannot finish a DepositAuth destination with the leaked fulfillment (`tecNO_PERMISSION`) and that the destination still can.
 
 Live XRPL testnet run on merged `fd12f05`, 31 Dec 2026, simulated eligibility, ALLORNOTHING, two XRP escrows and one IOU TokenEscrow:
 
@@ -138,3 +140,14 @@ Live XRPL testnet run on this branch, 1 Jan 2027, simulated eligibility, ALLORNO
 | Inner EscrowFinish (IOU) | [`BED5FA9785B4CC61D5084DBC8EA7FD7FA4D11B457DBCDC48CD455370CFADB3D0`](https://testnet.xrpl.org/transactions/BED5FA9785B4CC61D5084DBC8EA7FD7FA4D11B457DBCDC48CD455370CFADB3D0) | tesSUCCESS | outer hash |
 
 Negative live run, same day: wrong preimage, future `FinishAfter`, missing escrow, close `CancelAfter`, missing IOU trust line, frozen IOU line, and DepositAuth without preauthorization refused before submit (no Batch sent). Forced ALLORNOTHING failure: outer Batch [`E5D44BDB273151D13B2ACB6DB38AA3355F5B993279DC10F89187CB2AA6DD4618`](https://testnet.xrpl.org/transactions/E5D44BDB273151D13B2ACB6DB38AA3355F5B993279DC10F89187CB2AA6DD4618) validated `tesSUCCESS`; inner hashes `3D9013FBC6EAB86FA61E7F9B437D031C4A93213C0304050B0B5247454D528170` and `CF540D11643607281D3B84DA7F658E9660FA518D9F096D1612E69D2068EFB51C` were `txnNotFound`; `publicFulfillments` listed both escrows and none were settled. DepositAuth leftover finish: stranger [`F1DEC1713DA310134EA880C559514645AD0C2A148B5B2A750065B0A922684F23`](https://testnet.xrpl.org/transactions/F1DEC1713DA310134EA880C559514645AD0C2A148B5B2A750065B0A922684F23) `tecNO_PERMISSION`; destination [`31FEBA25F92687FE1B8220155E5C9F96F51E7FD3B0A888C0FABB32CFB17B0473`](https://testnet.xrpl.org/transactions/31FEBA25F92687FE1B8220155E5C9F96F51E7FD3B0A888C0FABB32CFB17B0473) `tesSUCCESS`.
+
+Live XRPL testnet run on this branch, 2 Jan 2027, simulated eligibility, ALLORNOTHING, one XRP escrow, one RequireAuth IOU escrow whose destination was `peer_authorized` (`authorized` was false), and one RequireAuth MPT escrow with an authorized holder:
+
+| Transaction | Hash | Result | ParentBatchID |
+|---|---|---|---|
+| Outer Batch | [`F77B538B6C0E339804390C5B95CD2EA671EB9548AF6A72DDBDA6FF3723563CBE`](https://testnet.xrpl.org/transactions/F77B538B6C0E339804390C5B95CD2EA671EB9548AF6A72DDBDA6FF3723563CBE) | tesSUCCESS | — |
+| Inner EscrowFinish (XRP) | [`D8EB314E325DEAB675F20D264E307B987F19C40FA67DEECD676EA26B14520F59`](https://testnet.xrpl.org/transactions/D8EB314E325DEAB675F20D264E307B987F19C40FA67DEECD676EA26B14520F59) | tesSUCCESS | outer hash |
+| Inner EscrowFinish (IOU) | [`453883A86A773AEE38CA3784948B36B572817FC8E09D990C0888C55736AD35D3`](https://testnet.xrpl.org/transactions/453883A86A773AEE38CA3784948B36B572817FC8E09D990C0888C55736AD35D3) | tesSUCCESS | outer hash |
+| Inner EscrowFinish (MPT) | [`5A4EA0F92BEED7EBED2124837BE04CF088680C77D52E4D021D279297B5D307AE`](https://testnet.xrpl.org/transactions/5A4EA0F92BEED7EBED2124837BE04CF088680C77D52E4D021D279297B5D307AE) | tesSUCCESS | outer hash |
+
+Negative live run, same day: locked MPToken holder, unauthorized RequireAuth MPT holder, issuance-level locked MPT, IOU RequireAuth destination not authorized, trust-line limit below the escrow amount, and two escrows summed against one line refused before submit (no Batch sent). Standalone controls: limit [`CF4BC334A15342980D227999E1C53720AC75B5A8DB017D2A64DE820F7550C908`](https://testnet.xrpl.org/transactions/CF4BC334A15342980D227999E1C53720AC75B5A8DB017D2A64DE820F7550C908) `tecLIMIT_EXCEEDED`; locked MPT [`3A9DBA999A245DC698465CFC2231901DA3642BE46A1C37B64C9708D0DFD9674B`](https://testnet.xrpl.org/transactions/3A9DBA999A245DC698465CFC2231901DA3642BE46A1C37B64C9708D0DFD9674B) `tecLOCKED`.
